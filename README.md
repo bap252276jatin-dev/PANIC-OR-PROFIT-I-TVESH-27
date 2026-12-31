@@ -1,4 +1,4 @@
-# Panic or Profit
+# Panic or Profit (Beta)
 
 Virtual stock trading competition by Udyamita, The Entrepreneurship Cell, SGND Khalsa College.
 
@@ -16,29 +16,31 @@ Virtual stock trading competition by Udyamita, The Entrepreneurship Cell, SGND K
 | `DATABASE_URL` | Neon Postgres connection string (without it, data can be lost when Render restarts) |
 | `NODE_VERSION` | `22` |
 
-Run only one instance. This version saves under its own name in the database, so data from the older website is not touched or loaded.
+Run only one instance. The Beta saves under its own name in the database, so data from the earlier website is not touched or loaded.
 
 ## Before the event
 
-1. **Teams**: create teams with a Gmail and a game password. Download the login CSV when it appears, because passwords cannot be read later.
-2. **IPO**: prepare IPOs. Teams see nothing until you press Open.
-3. **News & prices**: set gold, silver and crude to that day's MCX price.
-4. Do a full rehearsal, then press **Reset trading** in Control. Teams and prepared IPOs stay.
-5. Download a backup.
+1. **Control > 1-year data**: press **Load 1-year data** once (market closed). If Yahoo Finance refuses, upload CSV files named like `RELIANCE.csv`.
+2. **Teams**: create teams with a Gmail and a game password. Download the login CSV when it appears, because passwords cannot be read later.
+3. **IPO**: prepare IPOs. Teams see nothing until you press Open.
+4. **News & prices**: set gold, silver and crude to that day's MCX price.
+5. Do a full rehearsal, then press **Reset trading** in Control. Teams and prepared IPOs stay.
+6. Download a backup.
 
 ## On the day
 
-1. Turn **Live market sync** on before you open the market (works 9:15 AM to 3:30 PM, Monday to Friday) and keep the admin page open. Outside those hours use SIMULATED prices.
+1. Control: set the intraday square-off time to just before your event ends, or turn it off.
 2. IPO order: Open, Close (or the timer), Run allotment, List and start trading.
-3. Press **Open Market** to start trading. After a server restart the market is paused, so press it again.
+3. Press **Open Market**. Prices and charts move only while the market is open. After a server restart press it again.
 
-## Prices
+## How prices move
 
-- Stocks: NSE India, then Yahoo Finance, then Google Finance, plus TradingView's public scanner through the open admin page. All are free, unofficial and can be delayed or blocked.
-- BSE: Yahoo Finance. The difference from NSE is capped at 0.08% so that switching exchange cannot beat the charges.
-- Gold, silver, crude: they start at the price set in the game and follow the world price multiplied by USD/INR. They are not exact MCX prices.
-- News and hand moves stay on top of live prices until you press "Put all stocks back on real market price".
-- P/E, profit and past charts come from Yahoo Finance. Missing numbers show "Not available".
+- One real past day is played every minute. Days are drawn at random, all shares use the same day, and the year's overall rise or fall is taken out so that last year's winners are no advantage.
+- 80% of the move comes from this data and 20% from what teams buy and sell (change it in Control). Demand counts in full at a net 5 lakh rupees in a minute, never moves a price more than 2%, and fades in a few minutes. Large orders pay the price they create.
+- News and hand moves come on top in full.
+- BSE is a game price within 0.08% of NSE. It is not the real BSE rate.
+- Without loaded data the game uses random moves, and Control shows a warning.
+- Charts and company numbers come from the saved data. No price website is used during the event.
 
 ## Charges
 

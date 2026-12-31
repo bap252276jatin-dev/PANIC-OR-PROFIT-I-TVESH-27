@@ -1,9 +1,5 @@
 'use strict';
-/* stock-details.js
-   Used by server.js:  const { createStockDetails, yahooProvider } = require('./stock-details');
-   details = createStockDetails(yahooProvider());  await details('RELIANCE.NS')
-   Returns { status, fundamentals, profile, technicals, series, candles:{ d:[...daily], i:[...5-minute] } }
-   Fundamentals and candles come from Yahoo Finance (unofficial, free). Technicals are calculated here. */
+/* Chart analysis (calculated here) and the Yahoo Finance reader used once by "Load 1-year data". */
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36';
 const yBase = () => process.env.YAHOO_BASE || 'https://query1.finance.yahoo.com';
@@ -165,40 +161,6 @@ function technicals(candles) {
   };
 }
 
-/* ----------------------------- caching wrapper ----------------------------- */
-function createStockDetails(provider, opts) {
-  opts = opts || {};
-  const TTL_D = opts.dailyTtl || 30 * 60000, TTL_I = opts.intradayTtl || 60000, TTL_S = opts.summaryTtl || 6 * 3600000, NEG = 60000;
-  const cache = new Map(), inflight = new Map();
-  function memo(key, ttl, fn) {
-    const now = Date.now(), hit = cache.get(key);
-    if (hit && now - hit.t < (hit.err ? NEG : ttl)) return hit.err ? Promise.reject(hit.err) : Promise.resolve(hit.v);
-    if (inflight.has(key)) return inflight.get(key);
-    const p = fn().then((v) => { cache.set(key, { t: Date.now(), v: v }); inflight.delete(key); return v; },
-      (e) => { cache.set(key, { t: Date.now(), err: e }); inflight.delete(key); throw e; });
-    inflight.set(key, p);
-    return p;
-  }
-  return async function details(ysym) {
-    const [d, s, i] = await Promise.allSettled([
-      memo('d:' + ysym, TTL_D, () => provider.chart(ysym, '1y', '1d')),
-      memo('s:' + ysym, TTL_S, () => provider.summary(ysym)),
-      memo('i:' + ysym, TTL_I, () => provider.chart(ysym, '1d', '5m'))
-    ]);
-    if (d.status !== 'fulfilled' && s.status !== 'fulfilled') {
-      return { status: 'unavailable', symbol: ysym, error: String((d.reason && d.reason.message) || 'Data source not reachable.') };
-    }
-    const out = { status: 'ok', symbol: ysym, source: 'Yahoo Finance', asOf: Date.now(), partial: d.status !== 'fulfilled' || s.status !== 'fulfilled' };
-    out.candles = { d: d.status === 'fulfilled' ? d.value : [], i: i.status === 'fulfilled' ? i.value : [] };
-    const t = d.status === 'fulfilled' ? technicals(d.value) : null;
-    out.technicals = t ? t.technicals : null;
-    out.series = t ? t.series : null;
-    out.fundamentals = s.status === 'fulfilled' ? s.value.fundamentals : null;
-    out.profile = s.status === 'fulfilled' ? s.value.profile : null;
-    return out;
-  };
-}
-
 /* ----------------------------- Yahoo provider ----------------------------- */
 function yahooProvider() {
   let cookie = '', crumb = '', crumbAt = 0;
@@ -216,7 +178,7 @@ function yahooProvider() {
     for (let attempt = 0; attempt < 2; attempt++) {
       if (needCrumb) await auth();
       const full = needCrumb ? url + (url.indexOf('?') >= 0 ? '&' : '?') + 'crumb=' + encodeURIComponent(crumb) : url;
-      const r = await fetch(full, { headers: { 'User-Agent': UA, Accept: 'application/json', Cookie: cookie } });
+      const r = await fetch(full, { headers: { 'User-Agent': UA, Accept: 'application/json', Cookie: cookie }, signal: AbortSignal.timeout(12000) });
       if ((r.status === 401 || r.status === 403) && needCrumb && attempt === 0) { crumb = ''; continue; }
       if (!r.ok) throw new Error('Yahoo returned ' + r.status);
       return r.json();
@@ -266,4 +228,4 @@ function yahooProvider() {
   };
 }
 
-module.exports = { createStockDetails, yahooProvider, technicals };
+module.exports = { yahooProvider, technicals };

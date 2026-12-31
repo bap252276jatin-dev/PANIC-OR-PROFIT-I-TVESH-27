@@ -10,14 +10,12 @@ const express = require('express');
 const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
-const { createStockDetails, yahooProvider } = require('./stock-details');
-const { createNseProvider, createGoogleProvider } = require('./market-providers');
-const { INTERVAL: LIVE_INTERVAL, createLiveMarket, marketSymbol } = require('./live-market');
+const { yahooProvider, technicals } = require('./stock-details');
 
-const { createHeadlineFeed, tagHeadline, stageSchedule, createRankTracker, createStageStream } = require('./stage');
+const { createHeadlineFeed, tagHeadline, createRankTracker, createStageStream } = require('./stage');
 const mailer = require('./mailer');
 const { createIpoDesk } = require('./ipo');
-const { createExtraQuotes, rupeeCandles } = require('./extra-quotes');
+const { createPlayer, demandStep, addFlow, impact, parseCsv, rupeeCandles } = require('./past-market');
 const { emailKey, validEmail, newPassword, hashPassword, checkPassword } = require('./teams');
 let pgstore;
 const app = express();
@@ -37,7 +35,6 @@ const BSE_GAP_MAX = 0.0008; // NSE and BSE prices never differ by more than 0.08
 const TICK_MS = 3000;
 const HIST_MAX = 1200;
 const CANDLE_MAX = 600;
-const CANDLE_SAVE = 150;
 const EQ_HIST_MAX = 600;
 const MAX_QTY = 100000;
 
@@ -102,8 +99,9 @@ function defaultConfig() {
     lastSquareOffDate: '',
     announcement: '',
     volMult: 1,
-    liveNseSync: false,
-    priceMode: process.env.PRICE_MODE === 'sim' ? 'sim' : 'frozen',
+    priceMode: 'past', // past = 1-year data, sim = random moves, frozen = only news and hand moves
+    daySeconds: 60,
+    demandShare: 20, // % of the price move that comes from teams buying and selling; the rest comes from the data
     allocationLimit: 0.4,
     fees: { ...DEFAULT_FEES }
   };
@@ -151,6 +149,9 @@ const COMMODITY_DATA = JSON.parse(fs.readFileSync(path.join(__dirname, 'commodit
 const NEWS_BANK = JSON.parse(fs.readFileSync(path.join(__dirname, 'news-bank.json'), 'utf8'));
 DB.newsBank = NEWS_BANK.map((n) => ({ ...n, shownAt: null }));
 const HAVE = new Set(STOCK_DATA.map((d) => d.s));
+/* One year of daily candles and company numbers, loaded once before the event and then kept with the game data. */
+let PAST = { loadedAt: null, source: '', candles: {}, info: {} };
+const player = createPlayer();
 const pick = (arr) => arr.filter((x) => HAVE.has(x));
 const baseOf = (k, d) => Number(process.env['BASE_' + k]) || d;
 const N50 = ['RELIANCE','TCS','HDFCBANK','ICICIBANK','INFY','BHARTIARTL','SBIN','LT','ITC','HINDUNILVR','KOTAKBANK','AXISBANK','BAJFINANCE','MARUTI','SUNPHARMA','M&M','TITAN','ULTRACEMCO','NTPC','ONGC','POWERGRID','ASIANPAINT','COALINDIA','TATASTEEL','JSWSTEEL','HCLTECH','WIPRO','TECHM','BAJAJFINSV','NESTLEIND','ADANIENT','ADANIPORTS','GRASIM','HINDALCO','CIPLA','DRREDDY','EICHERMOT','APOLLOHOSP','BRITANNIA','TATACONSUM','SBILIFE','HDFCLIFE','INDUSINDBK','BEL','SHRIRAMFIN','TRENT','JIOFIN','ETERNAL','BAJAJ-AUTO','HEROMOTOCO','TMPV'];
@@ -170,10 +171,9 @@ const tradable = (ins) => ins.kind === 'EQ' || ins.kind === 'COM';
 function addInstr(o) {
   if (tradable(o)) {
     o.anchor = o.price;
-    if (o.kind === 'EQ') { o.gap = r2((hashStr(o.sym) % 13 - 6) / 6 * 5) / 10000; o.adj = 1; } // practice BSE gap, at most 0.05%
-    else o.adj = null;
-    o.circuitAnchor = o.price;
-    o.circuitBand = 0;
+    if (o.kind === 'EQ') o.gap = r2((hashStr(o.sym) % 13 - 6) / 6 * 5) / 10000; // game BSE gap, at most 0.05%
+    o.raw = o.price; o.dem = 0; o.flow = []; o.cData = 0; o.cNews = 0;
+    o.recent = [[Date.now(), o.price]];
     o.circuitUntil = 0;
     o.circuitDirection = null;
   }
@@ -181,19 +181,22 @@ function addInstr(o) {
   BY[o.sym] = o;
 }
 
+/* Trading in a stock stops for 5 minutes when it moves 20% inside any 5 minutes. */
 function checkCircuit(ins) {
-  // Prices set or synced before the market opens are the starting point, not a sudden move.
-  if (tradable(ins) && !DB.config.open) { ins.circuitAnchor = ins.price; ins.circuitBand = 0; return; }
-  if (tradable(ins) && DB.config.open && ins.circuitAnchor > 0) {
-    const ratio = ins.price / ins.circuitAnchor;
-    const band = ratio >= 1 + CIRCUIT_LIMIT - 1e-10 ? 1 : ratio <= 1 - CIRCUIT_LIMIT + 1e-10 ? -1 : 0;
-    if (band !== 0 && band !== ins.circuitBand && Date.now() >= ins.circuitUntil) {
-      ins.circuitUntil = Date.now() + CIRCUIT_DURATION_MS;
-      ins.circuitDirection = band > 0 ? 'upper' : 'lower';
-      audit('CIRCUIT', ins.sym + ' ' + ins.circuitDirection + ' circuit triggered');
-    }
-    ins.circuitBand = band;
-  }
+  if (!tradable(ins)) return;
+  const now = Date.now();
+  // Prices set before the market opens are the starting point, not a sudden move.
+  if (!DB.config.open) { ins.recent = [[now, ins.price]]; return; }
+  ins.recent.push([now, ins.price]);
+  while (ins.recent.length > 1 && now - ins.recent[0][0] > CIRCUIT_DURATION_MS) ins.recent.shift();
+  if (now < ins.circuitUntil) return;
+  const seen = ins.recent.map((x) => x[1]);
+  const up = ins.price / Math.min(...seen) >= 1 + CIRCUIT_LIMIT - 1e-10, down = ins.price / Math.max(...seen) <= 1 - CIRCUIT_LIMIT + 1e-10;
+  if (!up && !down) return;
+  ins.circuitUntil = now + CIRCUIT_DURATION_MS;
+  ins.circuitDirection = up ? 'upper' : 'lower';
+  ins.recent = [[now, ins.price]];
+  audit('CIRCUIT', ins.sym + ' ' + ins.circuitDirection + ' circuit triggered');
 }
 
 function setPrice(ins, p) {
@@ -212,17 +215,24 @@ function bsePrice(ins) {
 }
 const priceOn = (ins, ex) => (ex === 'BSE' && ins.kind === 'EQ' ? bsePrice(ins) : ins.price);
 
-/* Moves one price by hand (news or organiser). It keeps the move even while live sync is on. */
+const demandShare = () => DB.config.demandShare / 100;
+/* What a team really pays or gets: a large order pushes the price against itself. */
+function fillPrice(ins, side, ex, qty) {
+  const p = priceOn(ins, ex), k = impact(demandShare(), player.typical(ins.sym), p * qty * ins.lot);
+  return Math.max(0.05, r2(p * (1 + (side === 'BUY' ? k : -k))));
+}
+
+/* Moves one price by hand (news or organiser). The data and demand then continue from the new price. */
 function shock(ins, factor) {
-  const next = Math.max(0.05, r2(ins.price * factor)), real = next / ins.price;
-  ins.anchor *= real;
-  if (ins.adj) ins.adj *= real;
+  const next = Math.max(0.05, r2(ins.price * factor));
+  ins.cNews += Math.log(next / ins.price);
+  ins.anchor *= next / ins.price;
+  ins.raw = next;
   setPrice(ins, next);
 }
 
 function computeDerived() {
   INDEX_DEFS.forEach((d) => {
-    if (DB.config.liveNseSync && (d.sym === 'NIFTY' || d.sym === 'SENSEX')) return;
     let s = 0;
     d.cons.forEach((c) => { s += BY[c].price / BY[c].base - 1; });
     setPrice(BY[d.sym], r2(d.base * (1 + s / d.cons.length)));
@@ -270,7 +280,12 @@ function buildMarket() {
   Object.keys(HISTORY_SEEDS).forEach((k) => delete HISTORY_SEEDS[k]);
   Object.keys(CANDLES).forEach((k) => delete CANDLES[k]);
 
-  STOCK_DATA.forEach((d) => {
+  // With 1-year data loaded, every share starts at its last real closing price.
+  const start = STOCK_DATA.map((d) => {
+    const c = PAST.candles[d.s], last = c && c.at(-1), before = c && c.at(-2);
+    return last && before ? { ...d, o: last[1], h: last[2], l: last[3], p: last[4], pc: before[4] } : d;
+  });
+  start.forEach((d) => {
     addInstr({
       sym: d.s, name: d.n, mkt: 'IN', sector: d.sec, kind: 'EQ', lot: 1,
       base: d.p, price: d.p, open: d.o || d.p, prev: d.pc || d.p, high: d.h || d.p, low: d.l || d.p,
@@ -349,17 +364,9 @@ function instrView(ins, withDepth) {
     ltp: ins.price, open: ins.open, prev: ref, high: ins.high, low: ins.low, hi52: ins.hi52, lo52: ins.lo52,
     chg: r2(chg), chgPct: ref ? r2(chg / ref * 100) : 0
   };
-  const live = liveMarket.quote(ins.sym);
-  o.quoteAsOf = live?.asOf ?? null;
-  o.quoteSource = live?.source ?? null;
-  o.quoteDelayMinutes = live?.delayMinutes ?? null;
-  if (live && ins.adj === 1) {
-    if (live.change != null) o.chg = live.change;
-    if (live.changePct != null) o.chgPct = r2(live.changePct);
-  }
-  if (ins.kind === 'EQ') { o.bse = bsePrice(ins); o.bseLive = !!ins.bseAt && DB.config.liveNseSync; }
+  if (ins.kind === 'EQ') o.bse = bsePrice(ins);
+  if (tradable(ins)) o.impact = demandShare() * player.typical(ins.sym);
   if (ins.unit) o.unit = ins.unit;
-  if (ins.kind === 'COM') { o.quoteAsOf = DB.config.liveNseSync ? ins.quoteAt || null : null; o.quoteSource = o.quoteAsOf ? 'world' : null; }
   o.ipo = !!ins.ipo;
   if (tradable(ins) && ins.circuitUntil > Date.now()) {
     o.circuit = { direction: ins.circuitDirection, until: ins.circuitUntil };
@@ -551,8 +558,7 @@ function allocationError(u, ins, proposed) {
 function resetCircuits() {
   for (const ins of INSTR) {
     if (!tradable(ins)) continue;
-    ins.circuitAnchor = ins.price;
-    ins.circuitBand = 0;
+    ins.recent = [[Date.now(), ins.price]];
     ins.circuitUntil = 0;
     ins.circuitDirection = null;
   }
@@ -624,6 +630,7 @@ function executeOrder(u, o, ins, price, immediate) {
     }
     return { err: r.err };
   }
+  addFlow(ins, (o.side === 'BUY' ? 1 : -1) * r.turnover);
   const short = o.side === 'SELL' && o.product !== 'CNC' && (u.positions[r.key]?.qty || 0) <= 0;
   const tr = commitTrade(u, ins, o.product, o.side, qty, price, r, o.type, o.reduceOnly ? 'EXIT' : '', o.ex);
   if (r.turnover >= 500_000) {
@@ -689,8 +696,8 @@ function placeOrder(u, b) {
   };
 
   let fp = null;
-  if (type === 'MARKET') fp = priceOn(ins, ex);
-  else if (type === 'LIMIT') fp = limitFill(ins, side, price, ex);
+  if (type === 'MARKET') fp = fillPrice(ins, side, ex, reduceOnly ? Math.min(qty, exitQty) : qty);
+  else if (type === 'LIMIT') fp = limitFill(ins, side, price, ex, qty);
 
   if (fp !== null) {
     const res = executeOrder(u, o, ins, fp, true);
@@ -706,9 +713,10 @@ function placeOrder(u, b) {
   return { ok: true, order: o, executed: false };
 }
 
-function limitFill(ins, side, limit, ex) {
-  const p = priceOn(ins, ex);
-  return (side === 'BUY' ? p <= limit : p >= limit) ? p : null;
+function limitFill(ins, side, limit, ex, qty) {
+  const p = priceOn(ins, ex), f = fillPrice(ins, side, ex, qty);
+  if (side === 'BUY') return p <= limit ? Math.min(f, limit) : null;
+  return p >= limit ? Math.max(f, limit) : null;
 }
 
 function trimOrders(u) {
@@ -729,10 +737,10 @@ function processOrders() {
       if (!ins) { o.status = 'CANCELLED'; return; }
       if (circuitError(ins)) return;
       let fp = null;
-      if (o.type === 'LIMIT') fp = limitFill(ins, o.side, o.price, o.ex);
+      if (o.type === 'LIMIT') fp = limitFill(ins, o.side, o.price, o.ex, o.qty);
       else if (o.type === 'SL') {
         const p = priceOn(ins, o.ex);
-        if ((o.side === 'SELL' && p <= o.trigger) || (o.side === 'BUY' && p >= o.trigger)) fp = p;
+        if ((o.side === 'SELL' && p <= o.trigger) || (o.side === 'BUY' && p >= o.trigger)) fp = fillPrice(ins, o.side, o.ex, o.qty);
       }
       if (fp !== null) executeOrder(u, o, ins, fp, false);
     });
@@ -799,15 +807,24 @@ function marginCalls() {
 }
 
 /* ------------------------------ market tick ------------------------------ */
+/* The mode in force: without loaded data the game falls back to random moves so the event never stands still. */
+const activeMode = () => (DB.config.priceMode === 'past' && !player.ready() ? 'sim' : DB.config.priceMode);
 function stepPrices() {
-  const live = DB.config.liveNseSync, sim = (DB.config.priceMode || 'frozen') === 'sim';
-  const vm = DB.config.volMult || 1, common = (Math.random() - 0.5) * 0.0012;
+  const mode = activeMode();
+  if (mode === 'frozen') { INSTR.forEach((ins) => { ins.flow = []; }); return; }
+  const move = mode === 'past' ? player.next(Math.max(1, Math.round(DB.config.daySeconds * 1000 / TICK_MS))) : () => null;
+  const vm = DB.config.volMult || 1, share = demandShare(), common = (Math.random() - 0.5) * 0.0012;
   INSTR.forEach((ins) => {
-    // With live sync on, only IPO shares move by themselves: no real exchange lists them.
-    if (!tradable(ins) || !(live ? ins.ipo : sim)) return;
-    const idio = (Math.random() + Math.random() - 1) * ins.vol;
-    const rev = (ins.anchor - ins.price) / ins.anchor * 0.002;
-    setPrice(ins, Math.max(0.05, r2(ins.price * (1 + ((ins.kind === 'EQ' ? common * 0.7 : 0) + idio) * vm + rev))));
+    if (!tradable(ins)) return;
+    let m = move(ins.sym); // null: random mode, or a share without past data such as a new IPO
+    if (m === null) m = (ins.kind === 'EQ' ? common * 0.7 : 0) + (Math.random() + Math.random() - 1) * ins.vol + Math.log(ins.anchor / ins.price) * 0.002;
+    if (ins.circuitUntil > Date.now()) return;
+    const d = demandStep(ins, share, player.typical(ins.sym));
+    m *= (1 - share) * vm;
+    ins.cData += m;
+    if (r2(ins.raw) !== ins.price) ins.raw = ins.price;
+    ins.raw = Math.max(0.05, ins.raw * Math.exp(m + d));
+    setPrice(ins, r2(ins.raw));
     if (ins.kind === 'EQ') ins.gap = Math.max(-BSE_GAP_MAX, Math.min(BSE_GAP_MAX, ins.gap + (Math.random() - 0.5) * 0.00015));
   });
   computeDerived();
@@ -1091,132 +1108,6 @@ app.post('/api/logout', auth, (req, res) => {
 });
 
 let MOV = { t: 0, v: null };
-const liveInterest = new Map();
-const liveClients = new Set();
-const liveHistory = new Map();
-const YahooFinance = require('yahoo-finance2').default;
-const liveYahoo = new YahooFinance({ suppressNotices: ['yahooSurvey'], versionCheck: false, validation: { logErrors: false } });
-
-function liveUser(token) {
-  const user = DB.users[SESSIONS[sha(token)]];
-  return user && !user.disabled ? user : null;
-}
-
-function activeLiveSymbols() {
-  const viewed = [], tracked = [];
-  const now = Date.now();
-  for (const [token, interest] of liveInterest) {
-    const user = liveUser(token);
-    if (!user || now - interest.at > 45_000) { liveInterest.delete(token); continue; }
-    if (interest.viewed) viewed.push(interest.viewed);
-    tracked.push(...user.watchlist, ...Object.values(user.positions).map((position) => position.sym),
-      ...user.orders.filter((order) => order.status === 'OPEN').map((order) => order.sym));
-  }
-  const stage = [...HAVE]; // only 20 stocks, so all of them are always kept fresh
-  return { viewed, tracked, stage };
-}
-
-function applyLiveQuote(symbol, quote) {
-  const ins = BY[symbol];
-  if (!ins || ins.ipo) return false;
-  if (!ins.adj) ins.adj = 1;
-  const price = r2(quote.price * ins.adj), moved = ins.adj !== 1;
-  if (quote.prev !== null) ins.prev = quote.prev;
-  if (quote.open !== null) ins.open = quote.open;
-  if (quote.high !== null) ins.high = moved ? Math.max(quote.high, price) : quote.high;
-  if (quote.low !== null) ins.low = moved ? Math.min(quote.low, price) : quote.low;
-  ins.anchor = price;
-  if (!ins.synced) { ins.synced = true; ins.circuitAnchor = price; } // the first real quote replaces the saved price
-  setPrice(ins, price);
-  const points = liveHistory.get(symbol) || [];
-  if (points.at(-1)?.[0] === quote.asOf) points[points.length - 1] = [quote.asOf, price];
-  else points.push([quote.asOf, price]);
-  if (points.length > HIST_MAX) points.shift();
-  liveHistory.set(symbol, points);
-  pushHist(ins);
-  return true;
-}
-
-function streamWrite(client, message) {
-  if (!liveUser(client.token) || client.res.writableEnded || !client.res.write(message)) {
-    liveClients.delete(client);
-    client.res.end();
-  }
-}
-
-const liveMarket = createLiveMarket({
-  catalog: HAVE,
-  providers: [
-    createNseProvider(),
-    { source: 'yahoo', fetchQuotes: (symbols) => liveYahoo.quote(symbols, { return: 'array' }, {
-      fetchOptions: { signal: AbortSignal.timeout(5500) }
-    }) },
-    createGoogleProvider()
-  ],
-  getInterest: activeLiveSymbols,
-  apply: applyLiveQuote,
-  emit: (status, changed) => {
-    let symbols = changed;
-    if (changed.length) {
-      computeDerived();
-      BOARD_CACHE = null;
-      MOV.t = 0;
-      const modeled = INSTR.filter((ins) => (ins.kind === 'IDX' && !marketSymbol(ins.sym, HAVE)));
-      modeled.forEach(pushHist);
-      symbols = changed.concat(modeled.map((ins) => ins.sym));
-    }
-    if (changed.length) stageStream.publish();
-    if (!liveClients.size) return;
-    const payload = JSON.stringify({ liveSync: status, instruments: symbols.map((sym) => instrView(BY[sym], false)) });
-    for (const client of liveClients) streamWrite(client, 'data: ' + payload + '\n\n');
-  }
-});
-
-const extraQuotes = createExtraQuotes({
-  stocks: [...HAVE], commodities: COMMODITY_DATA,
-  fetchQuotes: (symbols) => liveYahoo.quote(symbols, { return: 'array' }, { fetchOptions: { signal: AbortSignal.timeout(6000) } }),
-  onBse: (sym, price, at) => {
-    const ins = BY[sym], nse = liveMarket.quote(sym);
-    if (!DB.config.liveNseSync || !ins || !nse) return;
-    ins.gap = Math.max(-BSE_GAP_MAX, Math.min(BSE_GAP_MAX, price / nse.price - 1));
-    ins.bseAt = at;
-  },
-  // Commodities follow the world price in rupees, starting from the price already set in the game.
-  onCommodity: (sym, rupees, at) => {
-    const ins = BY[sym];
-    if (!DB.config.liveNseSync || !ins) return;
-    if (!ins.adj) ins.adj = ins.price / rupees;
-    const price = r2(rupees * ins.adj);
-    ins.anchor = price; ins.quoteAt = at;
-    if (price !== ins.price) { setPrice(ins, price); pushHist(ins); BOARD_CACHE = null; }
-  }
-});
-
-function setLiveSync(on, reset = false) {
-  DB.config.liveNseSync = on;
-  INSTR.forEach((ins) => { delete ins.bseAt; delete ins.quoteAt; delete ins.synced; if (on && !reset && !ins.ipo && ins.kind === 'EQ') { ins.adj = 1; ins.gap = 0; } if (!reset && ins.kind === 'COM') ins.adj = null; });
-  if (!on || reset) liveHistory.clear();
-  liveMarket.setEnabled(on, reset);
-  if (on) { void liveMarket.poll(); void extraQuotes.poll(); }
-}
-
-app.get('/api/live/stream', auth, (req, res) => {
-  if (liveClients.size >= 300) return res.status(503).json({ error: 'Market stream is busy.' });
-  res.set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache, no-transform', 'X-Accel-Buffering': 'no' });
-  res.flushHeaders();
-  const client = { token: req.token, res };
-  liveClients.add(client);
-  res.on('close', () => liveClients.delete(client));
-  streamWrite(client, 'data: ' + JSON.stringify({ liveSync: liveMarket.snapshot(), instruments: [] }) + '\n\n');
-});
-setInterval(() => {
-  for (const client of liveClients) streamWrite(client, ': heartbeat\n\n');
-  if (!liveMarket.snapshot().enabled || liveMarket.snapshot().status === 'closed') activeLiveSymbols();
-  void liveMarket.poll();
-  if (DB.config.liveNseSync) void extraQuotes.poll();
-}, LIVE_INTERVAL);
-
-
 function movers() {
   const t = Date.now();
   if (MOV.v && t - MOV.t < 3000) return MOV.v;
@@ -1227,8 +1118,7 @@ function movers() {
 
 app.get('/api/prices', (req, res) => {
   res.json({
-    ts: Date.now(), tick: TICKNO, open: DB.config.open, mode: modeInfo(), priceMode: DB.config.priceMode || 'frozen',
-    liveSync: liveMarket.snapshot(),
+    ts: Date.now(), tick: TICKNO, open: DB.config.open, mode: modeInfo(), 
     announcement: DB.config.announcement,
     squareOffTime: DB.config.autoSquareOff ? DB.config.squareOffTime : null,
     instruments: INSTR.filter((i) => i.kind !== 'EQ' || i.ipo).map((i) => instrView(i, false)),
@@ -1270,24 +1160,19 @@ app.get('/api/quotes', (req, res) => {
   res.json({ items: syms.map((x) => BY[x]).filter(Boolean).map((i) => instrView(i, dep)) });
 });
 
-const provider = yahooProvider();
-const stockDetails = createStockDetails(provider);
-const commodityDetails = createStockDetails({
-  chart: async (sym, range, interval) => {
-    if (interval !== '1d') return [];
-    const d = COMMODITY_DATA.find((x) => x.y === sym);
-    const [usd, fx] = await Promise.all([provider.chart(sym, range, interval), provider.chart('INR=X', range, interval)]);
-    const ins = BY[d.s], last = usd.at(-1)[4] * fx.at(-1)[4];
-    return rupeeCandles(usd, fx, ins.adj || ins.price / last);
-  },
-  summary: async () => ({ fundamentals: null, profile: null })
-});
-app.get('/api/stock/:symbol/details', async (req, res, next) => {
-  const base = req.params.symbol.trim().toUpperCase().replace(/\.NS$/, '');
-  const com = COMMODITY_DATA.find((x) => x.s === base);
-  if (!com && !HAVE.has(base)) return res.json({ status: 'unsupported' });
-  try { res.json(com ? await commodityDetails(com.y) : await stockDetails(base + '.NS')); }
-  catch (error) { next(error); }
+/* Charts and company numbers come from the saved 1-year data, so the event needs no outside website. */
+const detailsCache = new Map();
+app.get('/api/stock/:symbol/details', (req, res) => {
+  const sym = req.params.symbol.trim().toUpperCase(), ins = BY[sym], past = PAST.candles[sym];
+  if (!ins || !tradable(ins) || ins.ipo) return res.json({ status: 'unsupported' });
+  if (!past) return res.json({ status: 'unavailable', error: 'Past prices are not loaded yet.' });
+  const k = ins.kind === 'COM' ? ins.base / past.at(-1)[4] : 1, key = sym + '|' + k + '|' + PAST.loadedAt;
+  if (!detailsCache.has(key)) {
+    const d = k === 1 ? past : past.map((c) => [c[0], ...c.slice(1, 5).map((x) => r2(x * k)), c[5]]), t = technicals(d), info = PAST.info[sym] || {};
+    if (detailsCache.size > 60) detailsCache.clear();
+    detailsCache.set(key, { status: 'ok', symbol: sym, source: PAST.source, asOf: PAST.loadedAt, candles: { d }, technicals: t && t.technicals, series: t && t.series, fundamentals: info.fundamentals || null, profile: info.profile || null });
+  }
+  res.json(detailsCache.get(key));
 });
 
 app.get('/api/candles/:sym', (req, res) => {
@@ -1301,7 +1186,7 @@ app.get('/api/history/:sym', (req, res) => {
   const ins = BY[sym];
   if (!ins) return res.status(404).json({ error: 'Unknown instrument.' });
   if (!HISTORY[sym]) { HISTORY[sym] = lazyHist(ins); HISTORY_SEEDS[sym] = HISTORY[sym].length; }
-  res.json({ sym: sym, points: HISTORY[sym], seedCount: HISTORY_SEEDS[sym] || 0, livePoints: liveHistory.get(sym) || [] });
+  res.json({ sym: sym, points: HISTORY[sym], seedCount: HISTORY_SEEDS[sym] || 0 });
 });
 
 app.get('/api/leaderboard', (req, res) => res.json(publicBoard()));
@@ -1312,17 +1197,13 @@ const stageFeed = createHeadlineFeed({ enabled: process.env.STAGE_RSS_DISABLED !
 function stageSnapshot() {
   const now = Date.now();
   const quote = (ins) => {
-    const { sym, ltp, chg, chgPct, quoteDelayMinutes, quoteAsOf, quoteSource } = instrView(ins, false);
-    return { sym, ltp, chg, chgPct, quoteDelayMinutes, quoteAsOf, quoteSource };
+    const { sym, ltp, chg, chgPct } = instrView(ins, false);
+    return { sym, ltp, chg, chgPct };
   };
   const equities = INSTR.filter(tradable);
   const stocks = equities.map(quote);
   const allStocks = stocks;
   const ordered = [...allStocks].sort((a, b) => b.chgPct - a.chgPct || a.sym.localeCompare(b.sym));
-  const schedule = stageSchedule(now, DB.config.autoSquareOff ? DB.config.squareOffTime : null);
-  const quoteFresh = (q) => q.quoteSource && schedule.weekday && now >= schedule.openAt && now < schedule.closeAt &&
-    q.quoteAsOf >= schedule.openAt && q.quoteAsOf <= now + 5000 && now - q.quoteAsOf <= ((q.quoteDelayMinutes || 0) + 5) * 60_000;
-  const freshCount = allStocks.filter(quoteFresh).length;
   const instruments = [...equities, BY.NIFTY, BY.BANKNIFTY, BY.SENSEX];
   const known = new Set(instruments.map((ins) => ins.sym));
   const eventNews = DB.news.slice(0, 12).map(({ headline, t, target }) =>
@@ -1333,12 +1214,12 @@ function stageSnapshot() {
   const teams = frozen?.teams || stageTeams();
   const breaking = DB.news.find((n) => n.stageBreaking);
   return {
-    now, schedule, roundEndsAt: DB.config.roundEndsAt, ipo: ipoDesk.stageView(),
-    open: DB.config.open, priceMode: DB.config.priceMode, announcement: DB.config.announcement,
+    now, roundEndsAt: DB.config.roundEndsAt, ipo: ipoDesk.stageView(),
+    open: DB.config.open, announcement: DB.config.announcement,
     indices: [BY.NIFTY, BY.SENSEX].map(quote), stocks,
     gainers: ordered.filter((p) => p.chgPct > 0).slice(0, 3),
     losers: ordered.filter((p) => p.chgPct < 0).reverse().slice(0, 3),
-    moverCount: allStocks.length, moverFreshCount: freshCount, moverLiveSync: liveMarket.snapshot().enabled,
+    moverCount: allStocks.length,
     collegeLogo: hasCollegeLogo, teams: trackStageRanks(teams), teamCount: teams.length, frozenAt: frozen?.at ?? null,
     whales: DB.stageWhales,
     news: eventNews.concat(rss).sort((a, b) => b.t - a.t).slice(0, 24),
@@ -1359,8 +1240,6 @@ setInterval(() => {
 
 /* ------------------------------ participant routes ------------------------------ */
 app.get('/api/me', auth, (req, res) => {
-  const viewed = typeof req.query.viewed === 'string' ? req.query.viewed : '';
-  liveInterest.set(req.token, { at: Date.now(), viewed: HAVE.has(viewed) ? viewed : null });
   res.json(meView(req.u));
 });
 
@@ -1458,22 +1337,74 @@ app.post('/api/admin/login', (req, res) => {
   res.json({ ok: true });
 });
 
-app.get('/api/admin/live-quotes', adminAuth, (req, res) => {
-  const sync = liveMarket.snapshot();
-  res.json({ enabled: sync.enabled, status: sync.status, generation: liveMarket.generation(), symbols: sync.enabled && sync.status !== 'closed' ? liveMarket.relayBatch() : [] });
+/* ------------------------------ 1-year data ------------------------------ */
+const provider = yahooProvider();
+let loadingPast = false;
+const pastStatus = () => ({ loadedAt: PAST.loadedAt, source: PAST.source, loading: loadingPast, ...player.summary(), missing: INSTR.filter((i) => tradable(i) && !i.ipo && !player.has(i.sym)).map((i) => i.sym), active: activeMode() });
+const gameStarted = () => DB.tradeSeq > 0 || DB.ipos.some((i) => i.status === 'LISTED') || Object.values(DB.users).some((u) => Object.keys(u.positions).length);
+
+/* Uses new data. Starting prices change only while no team has traded. */
+async function usePast(next) {
+  const before = PAST;
+  PAST = next;
+  if (!player.load(PAST.candles).days) { PAST = before; player.load(PAST.candles); return false; }
+  detailsCache.clear();
+  if (!gameStarted()) rebuildMarket();
+  await savePast();
+  return true;
+}
+/* Commodity prices set by the organisers stay when the market is rebuilt. */
+function rebuildMarket() {
+  const keep = COMMODITY_DATA.map((d) => [d.s, BY[d.s].base]);
+  buildMarket();
+  keep.forEach(([sym, p]) => { const ins = BY[sym]; ins.price = ins.raw = ins.base = ins.anchor = p; ins.high = Math.max(ins.high, p); ins.low = Math.min(ins.low, p); ins.recent = [[Date.now(), p]]; });
+  BOARD_CACHE = null; MOV.t = 0;
+}
+
+app.post('/api/admin/load-past', adminAuth, async (req, res) => {
+  if (DB.config.open) return res.status(400).json({ error: 'Close the market first.' });
+  if (loadingPast) return res.status(409).json({ error: 'Data is already loading.' });
+  loadingPast = true;
+  const candles = {}, info = {}, failed = [];
+  const twice = async (fn) => { try { return await fn(); } catch { await new Promise((r) => setTimeout(r, 700)); return fn(); } };
+  try {
+    const fx = await twice(() => provider.chart('INR=X', '1y', '1d')).catch(() => null);
+    const jobs = STOCK_DATA.map((d) => async () => {
+      candles[d.s] = await twice(() => provider.chart(d.s + '.NS', '1y', '1d'));
+      info[d.s] = await provider.summary(d.s + '.NS').catch(() => PAST.info[d.s] || {}); // company numbers are optional
+    }).concat(COMMODITY_DATA.map((d) => async () => {
+      if (!fx) throw new Error('No USD/INR rate.');
+      candles[d.s] = rupeeCandles(await twice(() => provider.chart(d.y, '1y', '1d')), fx);
+    }));
+    const names = STOCK_DATA.concat(COMMODITY_DATA).map((d) => d.s);
+    let n = 0;
+    await Promise.all([0, 1, 2].map(async () => { while (n < jobs.length) { const i = n++; try { await jobs[i](); } catch { failed.push(names[i]); } } }));
+    if (DB.config.open) return res.status(400).json({ error: 'The market was opened while loading. Close it and load again.' });
+    // Keep earlier data for anything that did not come this time.
+    if (!Object.keys(candles).length || !await usePast({ loadedAt: Date.now(), source: 'Yahoo Finance', candles: { ...PAST.candles, ...candles }, info: { ...PAST.info, ...info } })) {
+      return res.status(502).json({ error: 'Yahoo Finance did not give any data. Try again later, or upload CSV files.' });
+    }
+    audit('DATA', '1-year data loaded for ' + Object.keys(candles).length + ' of ' + names.length);
+    res.json({ ok: true, loaded: Object.keys(candles).length, failed });
+  } catch { res.status(500).json({ error: 'The data could not be saved. Try again.' }); }
+  finally { loadingPast = false; }
 });
 
-app.post('/api/admin/live-quotes', adminAuth, (req, res) => {
-  const rows = req.body?.quotes;
-  if (!Array.isArray(rows) || rows.length < 1 || rows.length > HAVE.size + 2) {
-    return res.status(400).json({ error: 'Provide a bounded list of quotes.' });
+app.post('/api/admin/past-csv', adminAuth, async (req, res) => {
+  const files = Array.isArray(req.body?.files) ? req.body.files.slice(0, 30) : [], candles = {}, problems = [];
+  if (DB.config.open) return res.status(400).json({ error: 'Close the market first.' });
+  const known = STOCK_DATA.concat(COMMODITY_DATA).map((d) => d.s);
+  for (const f of files) {
+    const name = String(f.name || '').slice(0, 100), sym = name.toUpperCase().split(/[^A-Z0-9]+/).find((x) => known.includes(x));
+    if (!sym) { problems.push(name + ': the file name must contain the symbol, for example RELIANCE.csv'); continue; }
+    const r = parseCsv(f.text);
+    if (r.err) problems.push(name + ': ' + r.err); else candles[sym] = r.rows;
   }
-  if (req.body.generation !== undefined && req.body.generation !== liveMarket.generation()) {
-    return res.status(409).json({ error: 'Live market sync changed while quotes were loading.' });
-  }
-  const result = liveMarket.acceptRelay(rows, req.body.requestedSymbols);
-  if (result.error) return res.status(409).json(result);
-  res.json(result);
+  try {
+    if (!Object.keys(candles).length || !await usePast({ loadedAt: Date.now(), source: 'Uploaded files', candles: { ...PAST.candles, ...candles }, info: PAST.info })) return res.status(400).json({ error: problems[0] || 'No usable file.' });
+    audit('DATA', 'CSV data loaded for ' + Object.keys(candles).join(', '));
+    res.json({ ok: true, loaded: Object.keys(candles).length, problems });
+  } catch { res.status(500).json({ error: 'The data could not be saved. Try again.' }); }
 });
 
 app.get('/api/admin/state', adminAuth, (req, res) => {
@@ -1512,9 +1443,9 @@ app.get('/api/admin/state', adminAuth, (req, res) => {
   }
 
   res.json({
-    now: now, stageFrozenAt: DB.stageFreeze?.at ?? null, config: DB.config, liveSync: liveMarket.snapshot(), extraSync: extraQuotes.snapshot(), users: users, sharedIps: sharedIps,
+    now: now, stageFrozenAt: DB.stageFreeze?.at ?? null, config: DB.config, past: pastStatus(), users: users, sharedIps: sharedIps,
     bonusCodes: bonusCodes, prediction: pred, ipos: ipoDesk.adminView(), newsBank: DB.newsBank, walletLog: DB.walletLog.slice(0, 200),
-    instruments: INSTR.filter(tradable).map((i) => ({ sym: i.sym, name: i.name, sector: i.sector, price: i.price, bse: i.kind === 'EQ' ? bsePrice(i) : null, chgPct: instrView(i, false).chgPct, moved: DB.config.liveNseSync && i.kind === 'EQ' && !i.ipo ? r2((i.adj - 1) * 100) : 0 })),
+    instruments: INSTR.filter(tradable).map((i) => ({ sym: i.sym, name: i.name, sector: i.sector, price: i.price, bse: i.kind === 'EQ' ? bsePrice(i) : null, chgPct: instrView(i, false).chgPct, fromData: r2((Math.exp(i.cData) - 1) * 100), fromDemand: r2((Math.exp(i.dem) - 1) * 100), fromNews: r2((Math.exp(i.cNews) - 1) * 100) })),
     feeTotals: Object.values(DB.users).reduce((t, u) => { Object.keys(t).forEach((k) => { t[k] = r2(t[k] + u.fees[k]); }); return t; }, { brokerage: 0, tax: 0, platform: 0, slippage: 0 }),
     news: DB.news.slice(0, 30), audit: DB.audit.slice(0, 120),
     sectors: Array.from(new Set(INSTR.filter((i) => i.kind === 'EQ' && !i.ipo).map((i) => i.sector))).sort(),
@@ -1587,15 +1518,13 @@ function resetTradingState(wipeUsers) {
     u.equityHist = []; u.notifs = []; u.ipoBlocked = 0;
     u.realized = 0; u.bonus = 0; u.ipoHeld = 0; u.fees = { brokerage: 0, tax: 0, platform: 0, slippage: 0 }; u.feesPaid = 0; u.tradeCount = 0; u.recent = [];
   });
-  removeIpoInstruments();
-  buildMarket();
+  rebuildMarket();
   ipoDesk.resetAll(); DB.walletLog = []; DB.newsBank.forEach((n) => { n.shownAt = null; });
   DB.prediction = null; DB.news = []; DB.modeSnap = null;
   DB.stageFreeze = null; DB.stageWhales = [];
   DB.orderSeq = 0; DB.tradeSeq = 0; DB.newsSeq = 0;
   Object.keys(DB.bonusCodes).forEach((c) => { DB.bonusCodes[c].used = []; });
   const c = DB.config;
-  setLiveSync(false);
   c.open = false; c.round = 'all'; c.sector = null;
   c.roundEndsAt = null; c.roundEnded = false; c.announcement = ''; c.lastSquareOffDate = '';
   BOARD_CACHE = null;
@@ -1613,7 +1542,8 @@ app.post('/api/admin/action', adminAuth, (req, res) => {
     case 'market': {
       c.open = !!b.open;
       if (c.open) { c.roundEnded = false; INSTR.forEach(checkCircuit); }
-      audit('MARKET', 'Market ' + (c.open ? 'OPENED' : 'PAUSED'));
+      if (!c.open) void saveCandles().catch(() => {});
+      audit('MARKET', 'Market ' + (c.open ? 'OPENED' : 'CLOSED'));
       return ok();
     }
     case 'setSingleDevice': {
@@ -1730,6 +1660,7 @@ app.post('/api/admin/action', adminAuth, (req, res) => {
         const pct = (price / ins.price - 1) * 100;
         if (Math.abs(pct) > 25 && !b.force) return res.status(409).json({ error: 'This is a ' + r2(pct) + '% move.', needsForce: true });
         shock(ins, price / ins.price);
+        if (ins.kind === 'COM' && !gameStarted()) { ins.base = price; ins.cNews = 0; } // this is the starting price, not a move
         computeDerived(); INSTR.forEach(pushHist); MOV.t = 0;
         audit('PRICE', ins.sym + ' set to ' + inr(price));
         return ok({ hit: 1 });
@@ -1740,13 +1671,6 @@ app.post('/api/admin/action', adminAuth, (req, res) => {
       const hit = applyImpacts(r.impacts);
       audit('PRICE', target + ' moved ' + r.impacts[0].pct + '% by hand');
       return ok({ hit });
-    }
-    case 'resetMoves': {
-      if (!c.liveNseSync) return fail('This works only while live sync is on.');
-      INSTR.forEach((ins) => { if (ins.kind === 'EQ' && !ins.ipo && ins.adj !== 1) { const q = liveMarket.quote(ins.sym); if (q) setPrice(ins, q.price); ins.adj = 1; } });
-      computeDerived(); INSTR.forEach(pushHist);
-      audit('PRICE', 'Hand moves removed. Stocks are back on market prices.');
-      return ok();
     }
     case 'setFees': {
       const next = {};
@@ -1796,16 +1720,19 @@ app.post('/api/admin/action', adminAuth, (req, res) => {
       DB.newsBank = DB.newsBank.filter((x) => x.id !== b.id);
       return ok();
     }
-    case 'setLiveNseSync': {
-      if (typeof b.on !== 'boolean') return fail('Select whether live sync is on or off.');
-      setLiveSync(b.on);
-      audit('MARKET', 'Live NSE Market Sync ' + (b.on ? 'ON' : 'OFF'));
+    case 'setPriceMode': {
+      if (!['past', 'sim', 'frozen'].includes(b.mode)) return fail('Unknown price mode.');
+      c.priceMode = b.mode;
+      INSTR.forEach((ins) => { if (tradable(ins)) ins.anchor = ins.price; });
+      audit('MARKET', 'Price mode set to ' + b.mode);
       return ok();
     }
-    case 'setPriceMode': {
-      if (b.mode !== 'frozen' && b.mode !== 'sim') return fail('Mode must be frozen or sim.');
-      c.priceMode = b.mode;
-      audit('MARKET', 'Price mode set to ' + b.mode);
+    case 'setEngine': {
+      const secs = Number(b.daySeconds), share = Number(b.demandShare);
+      if (![30, 60, 120, 180].includes(secs)) return fail('Choose how long one game day lasts.');
+      if (b.demandShare === '' || !Number.isFinite(share) || share < 0 || share > 50) return fail('Demand must be from 0% to 50%.');
+      c.daySeconds = secs; c.demandShare = r2(share);
+      audit('MARKET', 'Data ' + r2(100 - share) + '%, demand ' + r2(share) + '%, one day in ' + secs + ' seconds');
       return ok();
     }
     case 'announce': {
@@ -1944,7 +1871,7 @@ app.get('/api/admin/export', adminAuth, (req, res) => {
   res.send('\ufeff' + toCsv(rows.map((r) => r.map((v) => (typeof v === 'string' && /^[=+@\-\t\r]/.test(v) ? "'" + v : v)))));
 });
 
-function makeBackup() {
+function makeBackup(withCandles = true) {
   return {
     app: 'panic-or-profit', version: 3, savedAt: Date.now(), config: DB.config, users: DB.users, ipos: DB.ipos, newsBank: DB.newsBank, walletLog: DB.walletLog,
     news: DB.news, stageFreeze: DB.stageFreeze, stageWhales: DB.stageWhales, prediction: DB.prediction,
@@ -1952,8 +1879,8 @@ function makeBackup() {
     orderSeq: DB.orderSeq, tradeSeq: DB.tradeSeq, newsSeq: DB.newsSeq, audit: DB.audit,
     market: INSTR.map((i) => ({
       sym: i.sym, name: i.name, price: i.price, open: i.open, prev: i.prev,
-      high: i.high, low: i.low, hi52: i.hi52, lo52: i.lo52, base: i.base, anchor: i.anchor, adj: i.adj, gap: i.gap, ipo: !!i.ipo, candles: (CANDLES[i.sym] || []).slice(-CANDLE_SAVE),
-      circuitAnchor: i.circuitAnchor, circuitBand: i.circuitBand, circuitUntil: i.circuitUntil, circuitDirection: i.circuitDirection
+      high: i.high, low: i.low, hi52: i.hi52, lo52: i.lo52, base: i.base, anchor: i.anchor, gap: i.gap, dem: i.dem, cData: i.cData, cNews: i.cNews, ipo: !!i.ipo, ...(withCandles ? { candles: CANDLES[i.sym] || [] } : {}),
+      circuitUntil: i.circuitUntil, circuitDirection: i.circuitDirection
     }))
   };
 }
@@ -1962,6 +1889,7 @@ function restoreBackup(b) {
   if (!b || typeof b !== 'object' || !b.users || !b.config || b.app !== 'panic-or-profit') throw new Error('This is not a Panic or Profit backup file.');
   DB.config = Object.assign(defaultConfig(), b.config);
   DB.config.fees = Object.assign({ ...DEFAULT_FEES }, b.config.fees);
+  delete DB.config.liveNseSync;
   DB.users = Object.assign(Object.create(null), b.users);
   removeIpoInstruments();
   Object.keys(DB.users).forEach((k) => normUser(DB.users[k]));
@@ -1988,18 +1916,17 @@ function restoreBackup(b) {
     ins.price = m.price; ins.open = m.open; ins.high = m.high;
     if (Number.isFinite(m.prev)) ins.prev = m.prev;
     ins.low = m.low; ins.hi52 = m.hi52; ins.lo52 = m.lo52;
-    if (m.ipo) ins.base = m.base;
+    if (m.base > 0) ins.base = m.base;
     if (tradable(ins)) {
       ins.anchor = m.anchor > 0 ? m.anchor : ins.price;
-      ins.adj = m.adj > 0 ? m.adj : ins.kind === 'EQ' ? 1 : null;
+      ins.raw = ins.price; ins.flow = [];
+      ins.dem = Number(m.dem) || 0; ins.cData = Number(m.cData) || 0; ins.cNews = Number(m.cNews) || 0;
+      ins.recent = [[Date.now(), ins.price]];
       if (Number.isFinite(m.gap)) ins.gap = m.gap;
-      ins.circuitAnchor = Number.isFinite(m.circuitAnchor) && m.circuitAnchor > 0 ? m.circuitAnchor : ins.price;
-      ins.circuitBand = [-1, 0, 1].includes(m.circuitBand) ? m.circuitBand : 0;
       ins.circuitUntil = Number.isFinite(m.circuitUntil) ? m.circuitUntil : 0;
       ins.circuitDirection = ['upper', 'lower'].includes(m.circuitDirection) ? m.circuitDirection : null;
     }
   });
-  setLiveSync(DB.config.liveNseSync === true, true);
   computeDerived();
   BOARD_CACHE = null;
 }
@@ -2024,7 +1951,7 @@ app.post('/api/admin/restore', adminAuth, (req, res) => {
 let lastSaved = '';
 let saving = null, queued = null;
 async function writeState() {
-  const snapshot = makeBackup();
+  const snapshot = makeBackup(false);
   delete snapshot.savedAt;
   snapshot.sessions = SESSIONS;
   const data = JSON.stringify(snapshot);
@@ -2044,14 +1971,34 @@ function persistState() {
   queued = mine;
   return mine;
 }
+/* Bigger, slower-changing parts are stored on their own, so saving a trade stays quick. */
+async function savePart(name, value) {
+  const text = JSON.stringify(value);
+  if (pgstore.enabled) return pgstore.save(text, 'panic-or-profit-beta-' + name);
+  const file = DATA_FILE.replace(/\.json$/, '') + '-' + name + '.json';
+  await fs.promises.writeFile(file + '.tmp', text, { mode: 0o600 });
+  await fs.promises.rename(file + '.tmp', file);
+}
+async function loadPart(name) {
+  if (pgstore.enabled) { const t = await pgstore.load('panic-or-profit-beta-' + name); return t && JSON.parse(t); }
+  const file = DATA_FILE.replace(/\.json$/, '') + '-' + name + '.json';
+  return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : null;
+}
+const savePast = () => savePart('past', PAST);
+let candleSave = Promise.resolve();
+const saveCandles = () => (candleSave = candleSave.catch(() => {}).then(() => savePart('candles', CANDLES)));
 function saveToDisk() { void persistState().catch(() => {}); }
 
 async function loadState() {
   pgstore = require('./pgstore').createStore(process.env.DATABASE_URL);
   const stored = pgstore.enabled ? await pgstore.load() : null;
+  const bundled = path.join(__dirname, 'past-year.json');
+  const past = await loadPart('past') || (fs.existsSync(bundled) ? JSON.parse(fs.readFileSync(bundled, 'utf8')) : null);
+  if (past && past.candles) { PAST = { loadedAt: null, source: '', info: {}, ...past }; player.load(PAST.candles); buildMarket(); }
   const state = stored ?? (fs.existsSync(DATA_FILE) ? fs.readFileSync(DATA_FILE, 'utf8') : null);
   if (state !== null) {
     restoreBackup(JSON.parse(state));
+    Object.assign(CANDLES, await loadPart('candles') || {});
     DB.config.open = false;
     if (pgstore.enabled && stored === null) await persistState();
   }
@@ -2067,6 +2014,7 @@ app.use('/api', (req, res) => res.status(404).json({ error: 'Not found.' }));
 
 loadState().then(() => {
   setInterval(saveToDisk, 20000);
+  setInterval(() => { if (DB.config.open) void saveCandles().catch(() => {}); }, 30000);
   setInterval(() => {
     try { tick(); } catch { console.error('Competition tick failed.'); }
   }, TICK_MS);

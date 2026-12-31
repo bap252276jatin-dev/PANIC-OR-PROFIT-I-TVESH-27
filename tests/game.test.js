@@ -3,11 +3,15 @@ const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { startGame } = require('./helper');
 const { allot } = require('../ipo');
-const { createExtraQuotes, rupeeCandles } = require('../extra-quotes');
+const past = require('../past-market');
+const { createServer } = require('node:http');
+/* Money tests switch price movement and order impact off to compare exact rupees. */
+const still = async (g) => { await g.admin('setPriceMode', { mode: 'frozen' }); await g.admin('setEngine', { daySeconds: 60, demandShare: 0 }); };
 const r2 = (x) => Math.round(x * 100) / 100;
 
 test('only 20 stocks and 3 commodities can be traded', { timeout: 30000 }, async (t) => {
   const g = await startGame(t), a = await g.team('Alpha');
+  await still(g);
   const items = (await g.call('/api/market?limit=300')).body.items;
   assert.equal(items.length, 20);
   assert.equal(new Set(items.map((i) => i.sector)).size, 10);
@@ -23,6 +27,7 @@ test('only 20 stocks and 3 commodities can be traded', { timeout: 30000 }, async
 
 test('every buy and sell is charged 0.03 + 0.1 + 0.01 + 0.01 percent, shown item by item', { timeout: 30000 }, async (t) => {
   const g = await startGame(t), a = await g.team('Alpha');
+  await still(g);
   await g.admin('movePrice', { target: 'TATASTEEL', price: 200 });
   await g.admin('market', { open: true });
   const buy = (await a.trade({ sym: 'TATASTEEL', side: 'BUY', qty: 500, ex: 'NSE' })).body.trade;
@@ -46,6 +51,7 @@ test('every buy and sell is charged 0.03 + 0.1 + 0.01 + 0.01 percent, shown item
 
 test('NSE and BSE share one holding and switching between them never beats the charges', { timeout: 30000 }, async (t) => {
   const g = await startGame(t), a = await g.team('Alpha');
+  await still(g);
   await g.admin('market', { open: true });
   for (const i of (await g.call('/api/market?limit=30')).body.items) {
     assert.ok(Math.abs(i.bse / i.ltp - 1) <= 0.001, i.sym + ' gap');
@@ -66,6 +72,7 @@ test('NSE and BSE share one holding and switching between them never beats the c
 
 test('teams log in with Gmail and a game password that only organisers create', { timeout: 30000 }, async (t) => {
   const g = await startGame(t), a = await g.team('Alpha');
+  await still(g);
   assert.equal((await g.call('/api/signup', { name: 'x' })).status, 404);
   assert.equal((await g.admin('createTeam', { name: 'alpha', email: 'other@gmail.com' })).status, 400, 'same name');
   assert.equal((await g.admin('createTeam', { name: 'Beta', email: 'al.pha+1@gmail.com' })).status, 400, 'same inbox');
@@ -94,6 +101,7 @@ test('teams log in with Gmail and a game password that only organisers create', 
 
 test('wallet changes need a reason, stay above zero and appear in the ranking and record', { timeout: 30000 }, async (t) => {
   const g = await startGame(t), a = await g.team('Alpha'), b = await g.team('Beta');
+  await still(g);
   assert.equal((await g.admin('wallet', { id: a.id, mode: 'add', amount: 10000 })).status, 400);
   await g.admin('wallet', { id: a.id, mode: 'add', amount: 10000, reason: 'Quiz bonus' });
   let me = await a.me();
@@ -114,8 +122,9 @@ test('wallet changes need a reason, stay above zero and appear in the ranking an
   assert.equal((await g.call('/api/admin/action', { action: 'wallet', id: a.id, mode: 'add', amount: 1, reason: 'x' }, { 'x-token': a.token })).status, 401);
 });
 
-test('news moves its sectors and stays in force during live sync', { timeout: 30000 }, async (t) => {
+test('news moves exactly its own sectors', { timeout: 30000 }, async (t) => {
   const g = await startGame(t), a = await g.team('Alpha');
+  await still(g);
   const bank = (await g.state()).newsBank;
   assert.ok(bank.length >= 30);
   const before = await Promise.all(['HDFCBANK', 'TCS'].map(g.quote));
@@ -127,19 +136,6 @@ test('news moves its sectors and stays in force during live sync', { timeout: 30
   assert.equal((await g.quote('TCS')).ltp, before[1].ltp);
   assert.equal((await g.admin('showNews', { id: item.id })).status, 400, 'not twice by mistake');
   assert.match((await a.me()).notifs[0].msg, /^News: /);
-  // Live sync: the news move is kept on top of each new market quote.
-  await g.admin('setLiveNseSync', { on: true });
-  const now = Date.parse('2026-12-01T06:00:00Z'), gen = (await g.call('/api/admin/live-quotes', undefined, g.key)).body.generation;
-  const relay = (price, at) => g.call('/api/admin/live-quotes', { generation: gen, quotes: [{ symbol: 'TCS', price, changePct: 1, source: 'tradingview', timestamp: now - at }] }, g.key);
-  await a.post('/api/watchlist', { sym: 'TCS', on: true });
-  assert.equal((await relay(2600, 5000)).body.accepted, 1);
-  assert.equal((await g.quote('TCS')).ltp, 2600);
-  await g.admin('news', { headline: 'IT falls', impacts: [{ target: 'IT', pct: -10 }] });
-  assert.equal((await g.quote('TCS')).ltp, 2340);
-  await relay(2700, 1000);
-  assert.equal((await g.quote('TCS')).ltp, 2430);
-  await g.admin('resetMoves');
-  assert.equal((await g.quote('TCS')).ltp, 2700);
 });
 
 test('allotment follows the agreed rules', () => {
@@ -164,6 +160,8 @@ const IPO = { name: 'Zomatao', sym: 'ZOMATAO', low: 72, high: 76, lotSize: 195, 
 for (const teams of [8, 12, 17]) {
   test('a full IPO with ' + teams + ' teams keeps every rupee right', { timeout: 60000 }, async (t) => {
     const g = await startGame(t), T = [];
+    await still(g);
+  await still(g);
     for (let i = 0; i < teams; i++) T.push(await g.team('Team ' + String.fromCharCode(65 + i)));
     const totalLots = teams === 17 ? 10 : 20;
     assert.equal((await g.admin('createIpo', { ...IPO, cutoff: 80 })).status, 400);
@@ -223,6 +221,7 @@ for (const teams of [8, 12, 17]) {
 
 test('everything survives a hard restart, and reset keeps teams and prepared IPOs', { timeout: 60000 }, async (t) => {
   const g = await startGame(t), a = await g.team('Alpha');
+  await still(g);
   await g.admin('market', { open: true });
   await a.trade({ sym: 'ITC', side: 'BUY', qty: 100, ex: 'BSE' });
   await g.admin('createIpo', IPO);
@@ -231,7 +230,10 @@ test('everything survives a hard restart, and reset keeps teams and prepared IPO
   await a.bid(id, 2, 76);
   await g.admin('movePrice', { target: 'GOLD', price: 130000 });
   await g.admin('wallet', { id: a.id, mode: 'add', amount: 1000, reason: 'Quiz' });
-  const before = await a.me(), candles = (await g.call('/api/candles/GOLD')).body.candles;
+  const before = await a.me();
+  await g.admin('market', { open: false });
+  const candles = (await g.call('/api/candles/GOLD')).body.candles;
+  await g.wait(300);
   await g.stop('SIGKILL'); await g.start();
   const after = await a.me();
   assert.equal(after.cash, before.cash, 'the team is still signed in');
@@ -251,6 +253,7 @@ test('everything survives a hard restart, and reset keeps teams and prepared IPO
 
 test('limits, stop-loss, circuit halts, margin and the 40% rule still work', { timeout: 40000 }, async (t) => {
   const g = await startGame(t), a = await g.team('Alpha');
+  await still(g);
   assert.match((await a.trade({ sym: 'TCS', side: 'BUY', qty: 1 })).body.error, /closed/);
   await g.admin('market', { open: true });
   await g.admin('movePrice', { target: 'TCS', price: 2500 });
@@ -277,6 +280,7 @@ test('limits, stop-loss, circuit halts, margin and the 40% rule still work', { t
 
 test('candles are made from game prices', { timeout: 30000 }, async (t) => {
   const g = await startGame(t); await g.team('Alpha');
+  await still(g);
   await g.admin('market', { open: true });
   await g.admin('movePrice', { target: 'GOLD', price: 125000 }); await g.admin('movePrice', { target: 'GOLD', price: 127000 }); await g.admin('movePrice', { target: 'GOLD', price: 124000 });
   await g.advance(60000);
@@ -286,20 +290,103 @@ test('candles are made from game prices', { timeout: 30000 }, async (t) => {
   assert.deepEqual(c.at(-1).slice(1, 5), [124000, 126000, 124000, 126000]);
 });
 
-test('BSE and world commodity quotes: stale or missing rows are ignored', async () => {
-  let now = Date.parse('2026-12-01T06:00:00Z'), rows = [], calls = [];
-  const bse = [], com = [];
-  const x = createExtraQuotes({ stocks: ['TCS'], commodities: [{ s: 'GOLD', y: 'GC=F' }], clock: () => now, fetchQuotes: async (s) => { calls.push(s); if (rows === null) throw Error('down'); return rows; }, onBse: (...a) => bse.push(a), onCommodity: (...a) => com.push(a) });
-  const at = new Date(now - 60000);
-  rows = [{ symbol: 'TCS.BO', regularMarketPrice: 2501, regularMarketTime: at }, { symbol: 'GC=F', regularMarketPrice: 3700, regularMarketTime: at }, { symbol: 'INR=X', regularMarketPrice: 92, regularMarketTime: at }];
-  await x.poll();
-  assert.equal(bse[0][1], 2501); assert.equal(com[0][1], 340400);
-  rows[0].regularMarketTime = new Date(now - 3600000); rows[1].regularMarketTime = new Date(now - 3600000);
-  await x.poll(); assert.equal(bse.length + com.length, 2);
-  rows = null; await x.poll(); assert.equal(x.snapshot().failed, true);
-  const n = calls.length; await x.poll(); assert.equal(calls.length, n, 'waits after a failure');
-  now = Date.parse('2026-12-01T16:00:00Z'); rows = []; await x.poll();
-  assert.ok(!calls.at(-1).includes('TCS.BO'), 'BSE is not asked after hours');
-  const d = Date.parse('2026-11-30T00:00:00Z');
-  assert.deepEqual(rupeeCandles([[d, 1, 2, 0.5, 1.5, 9]], [[d, 0, 0, 0, 90, 0]], 10), [[d, 900, 1800, 450, 1350, 9]]);
+
+/* ---- 1-year data, demand and news ---- */
+const DAY = 86400000, T0 = Date.parse('2025-12-01T03:45:00Z');
+let seed = 11; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+const year = (start, trend, n = 240) => { const out = []; let p = start; for (let i = 0; i < n; i++) { const o = p * (1 + (rnd() - 0.5) * 0.01); p *= Math.exp(trend + (rnd() - 0.5) * 0.03); out.push([T0 + i * DAY, r2(o), r2(Math.max(o, p) * 1.004), r2(Math.min(o, p) * 0.996), r2(p), 100]); } return out; };
+
+test('a played day goes through its real open, high, low and close', () => {
+  const row = [0.004, 0.02, -0.01, 0.015], at = [];
+  for (let i = 0; i <= 200; i++) at.push(past.pathAt(row, 0, i / 200));
+  assert.equal(Math.max(...at).toFixed(6), '0.020000'); assert.equal(Math.min(...at).toFixed(6), '-0.010000');
+  assert.equal(at[0], 0); assert.ok(Math.abs(at.at(-1) - 0.015) < 1e-12);
+  assert.equal(past.pathAt(null, 0.1, 0.5), 0);
+});
+
+test('last year\'s winners get no advantage, and all stocks play the same day', () => {
+  const up = year(100, 0.003), down = year(100, -0.003);
+  assert.ok(up.at(-1)[4] > 150 && down.at(-1)[4] < 70);
+  const ends = { UP: 0, DOWN: 0 };
+  for (let run = 0; run < 60; run++) {
+    const p = past.createPlayer(rnd); p.load({ UP: up, DOWN: down });
+    for (let i = 0; i < 240 * 20; i++) { const m = p.next(20); ends.UP += m('UP'); ends.DOWN += m('DOWN'); }
+  }
+  assert.ok(Math.abs(ends.UP / 60) < 0.12 && Math.abs(ends.DOWN / 60) < 0.12, JSON.stringify(ends));
+  const a = year(100, 0), p = past.createPlayer(rnd); p.load({ A: a, B: a.map((c) => [c[0], ...c.slice(1, 5).map((x) => x * 7), 0]) });
+  let ca = 0, cb = 0; for (let i = 0; i < 20; i++) { const m = p.next(20); ca += m('A'); cb += m('B'); }
+  assert.ok(Math.abs(ca - cb) < 0.003, 'same day for both');
+  assert.equal(p.next(20)('NEWIPO'), null);
+});
+
+test('demand is worth its share, is capped at 2% and fades', () => {
+  const ins = {}; past.addFlow(ins, 500000);
+  let moved = 0; for (let i = 0; i < 20; i++) moved += past.demandStep(ins, 0.2, 0.01);
+  assert.ok(Math.abs(moved - 0.002) < 0.0003, 'full buying gives 20% of a normal 1% move');
+  for (let i = 0; i < 400; i++) past.demandStep(ins, 0.2, 0.01);
+  assert.ok(ins.dem < 0.0001);
+  const small = {}; past.addFlow(small, 1000); past.demandStep(small, 0.2, 0.01); assert.ok(small.dem < 1e-6);
+  const big = {}; for (let i = 0; i < 2000; i++) { past.addFlow(big, 5e6); past.demandStep(big, 0.5, 0.05); } assert.equal(big.dem, 0.02);
+});
+
+test('CSV files from NSE and Yahoo are read, bad ones are refused', () => {
+  const nse = 'Date ,series ,OPEN ,HIGH ,LOW ,PREV. CLOSE ,ltp ,close ,VOLUME \n' + Array.from({ length: 50 }, (_, i) => `"${String(i % 28 + 1).padStart(2, '0')}-${['Jan', 'Feb'][Math.floor(i / 28)]}-2026","EQ","1,400.50","1,420.00","1,390.00","1,399.00","1,410.00","1,411.25","10,000"`).reverse().join('\n');
+  const r = past.parseCsv(nse); assert.equal(r.rows.length, 50); assert.deepEqual(r.rows[0], [Date.parse('2026-01-01T00:00:00Z'), 1400.5, 1420, 1390, 1411.25, 10000]);
+  assert.equal(past.parseCsv('Date,Open,High,Low,Close\n' + Array.from({ length: 45 }, (_, i) => new Date(T0 + i * DAY).toISOString().slice(0, 10) + ',1,2,0.5,1.5').join('\n')).rows.length, 45);
+  assert.match(past.parseCsv('a,b\n1,2').err, /columns/); assert.match(past.parseCsv('Date,Open,High,Low,Close\n2026-01-01,1,1,1,1').err, /Only 1/);
+});
+
+test('the full engine: load once, move, 80:20 with demand, news on top, restart and reset', { timeout: 90000 }, async (t) => {
+  let down = false;
+  const yahoo = createServer((q, s) => {
+    const u = decodeURIComponent(q.url); s.setHeader('set-cookie', 'A=1');
+    if (down) { s.statusCode = 503; return s.end(); }
+    if (u.includes('getcrumb')) return s.end('abc');
+    if (u.includes('quoteSummary')) return s.end(JSON.stringify({ quoteSummary: { result: [{ summaryDetail: { trailingPE: { raw: 20 } } }] } }));
+    if (!u.includes('chart/')) return s.end();
+    const sym = u.split('chart/')[1].split('?')[0];
+    if (sym === 'ZEEL.NS') { s.statusCode = 404; return s.end(); }
+    const c = year({ 'INR=X': 90, 'GC=F': 3700 }[sym] || 1000, 0);
+    s.end(JSON.stringify({ chart: { result: [{ timestamp: c.map((x) => x[0] / 1000), indicators: { quote: [{ open: c.map((x) => x[1]), high: c.map((x) => x[2]), low: c.map((x) => x[3]), close: c.map((x) => x[4]), volume: c.map((x) => x[5]) }] } }] } }));
+  }).listen(0, '127.0.0.1');
+  await new Promise((r) => yahoo.once('listening', r)); t.after(() => yahoo.close());
+  const url = 'http://127.0.0.1:' + yahoo.address().port;
+  const g = await startGame(t, undefined, { YAHOO_BASE: url, YAHOO_COOKIE_URL: url }), a = await g.team('Alpha');
+  let st = await g.state();
+  assert.equal(st.past.active, 'sim', 'random moves until data is loaded');
+  await g.admin('movePrice', { target: 'GOLD', price: 130000 });
+  assert.equal((await g.call('/api/admin/load-past', {})).status, 401);
+  await g.admin('market', { open: true }); assert.equal((await g.call('/api/admin/load-past', {}, g.key)).status, 400); await g.admin('market', { open: false });
+  const got = (await g.call('/api/admin/load-past', {}, g.key)).body;
+  assert.deepEqual([got.loaded, got.failed], [22, ['ZEEL']]);
+  down = true; // the price website is gone from here on
+  st = await g.state();
+  assert.equal(st.past.active, 'past'); assert.deepEqual(st.past.missing, ['ZEEL']);
+  const det = (await g.call('/api/stock/TCS/details')).body;
+  assert.equal((await g.quote('TCS')).ltp, det.candles.d.at(-1)[4], 'starts at the last real close'); assert.equal(det.fundamentals.pe, 20);
+  assert.equal((await g.quote('GOLD')).ltp, 130000); assert.equal((await g.call('/api/stock/GOLD/details')).body.candles.d.at(-1)[4], 130000);
+  assert.equal((await g.admin('setEngine', { daySeconds: 45, demandShare: 20 })).status, 400); assert.equal((await g.admin('setEngine', { daySeconds: 60, demandShare: 60 })).status, 400);
+  const before = await g.quote('TCS');
+  await g.wait(3500); assert.equal((await g.quote('TCS')).ltp, before.ltp, 'closed market stands still');
+  await g.admin('market', { open: true });
+  const buy = (await a.trade({ sym: 'TCS', side: 'BUY', qty: 380 })).body.trade;
+  assert.ok(buy.price > before.ltp && buy.price < before.ltp * 1.003, 'a big buyer pays the higher price');
+  const lim = (await a.trade({ sym: 'TCS', side: 'BUY', qty: 1, type: 'LIMIT', price: before.ltp * 2 })).body.trade; assert.ok(lim.price <= before.ltp * 1.01);
+  await g.wait(7000);
+  st = await g.state(); const row = (s, x) => s.instruments.find((i) => i.sym === x);
+  assert.notEqual(row(st, 'TCS').price, before.ltp); assert.ok(row(st, 'TCS').fromDemand > 0); assert.equal(row(st, 'INFY').fromDemand, 0); assert.notEqual(row(st, 'ZEEL').price, undefined);
+  const p0 = row(st, 'HDFCBANK').price; await g.admin('news', { headline: 'x', impacts: [{ target: 'Banking', pct: 5 }] });
+  st = await g.state(); assert.ok(Math.abs(row(st, 'HDFCBANK').price / p0 - 1.05) < 0.004); assert.ok(Math.abs(row(st, 'HDFCBANK').fromNews - 5) < 0.05);
+  await g.wait(3500); assert.ok((await g.quote('HDFCBANK')).ltp > p0 * 1.035, 'news stays');
+  await g.admin('market', { open: false });
+  const px = (await g.state()).instruments.map((i) => [i.sym, i.price, i.fromNews]); await g.wait(300);
+  await g.stop('SIGKILL'); await g.start();
+  st = await g.state();
+  assert.deepEqual(st.instruments.map((i) => [i.sym, i.price, i.fromNews]), px); assert.equal(st.past.active, 'past', 'data is still there without the website');
+  assert.equal((await g.call('/api/admin/load-past', {}, g.key)).status, 502); assert.equal((await g.state()).past.active, 'past');
+  const csv = 'Date,Open,High,Low,Close\n' + year(120, 0).map((c) => [new Date(c[0]).toISOString().slice(0, 10), ...c.slice(1, 5)].join(',')).join('\n');
+  const up = (await g.call('/api/admin/past-csv', { files: [{ name: 'Quote-Equity-ZEEL-EQ.csv', text: csv }, { name: 'abc.csv', text: csv }] }, g.key)).body;
+  assert.equal(up.loaded, 1); assert.equal(up.problems.length, 1); assert.deepEqual((await g.state()).past.missing, []);
+  await g.admin('resetTrading');
+  assert.equal((await g.quote('TCS')).ltp, before.ltp); assert.equal((await g.quote('GOLD')).ltp, 130000, 'organiser commodity price stays');
 });

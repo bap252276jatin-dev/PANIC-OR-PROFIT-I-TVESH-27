@@ -365,7 +365,7 @@ table{width:100%;border-collapse:collapse}th,td{padding:9px 10px;border-bottom:1
 const $=id=>document.getElementById(id);
 let FEES={brokerage:0.03,tax:0.1,platform:0.01,slippage:0.01};
 let tok=localStorage.getItem("popk")||"",C=null,PR=null,ME=null,LB=null,Q={},DET={},HIST={};
-let liveStream=null, liveReconnect=null, CAN={}, ex="NSE", billOpen=null;
+let CAN={}, ex="NSE", billOpen=null;
 let sel=null,flt="Stocks",sec="",sort="pop",lim=50,mlist=[],mtotal=0,qt=null,prevPx={};
 let side="BUY",prod="MIS",otype="MARKET",rng="LIVE1",rngAuto=true,ctype="candle",sub="vol",ov={sma20:true,sma50:true,bb:false},tabC="overview",dock="pos",rv="all",seenN=null,CH=null;
 const inr=n=>"₹"+Number(n).toLocaleString("en-IN",{maximumFractionDigits:2});
@@ -395,55 +395,10 @@ async function login(){
   if(j.ok&&j.token){tok=j.token;localStorage.setItem("popk",tok);$("lerr").textContent="";$("l2").value="";start();}else $("lerr").textContent=j.error||"Login failed.";
 }
 $("l2").addEventListener("keydown",e=>e.key==="Enter"&&login());
-function logout(){window.__navInit=0;stopLiveStream();if(tok)api("logout",{});tok="";localStorage.removeItem("popk");ME=null;sel=null;$("noticePanel").hidden=true;$("noticeBell").setAttribute("aria-expanded","false");$("auth").classList.remove("hide");$("app").classList.add("hide");}
-function start(){$("auth").classList.add("hide");$("app").classList.remove("hide");seenN=null;buildStatic();connectLiveStream();tick();}
+function logout(){window.__navInit=0;if(tok)api("logout",{});tok="";localStorage.removeItem("popk");ME=null;sel=null;$("noticePanel").hidden=true;$("noticeBell").setAttribute("aria-expanded","false");$("auth").classList.remove("hide");$("app").classList.add("hide");}
+function start(){$("auth").classList.add("hide");$("app").classList.remove("hide");seenN=null;buildStatic();tick();}
 
 /* ---------------- polling ---------------- */
-function stopLiveStream(){
-  clearTimeout(liveReconnect);
-  if(liveStream)liveStream.abort();
-  liveStream=null;
-}
-async function connectLiveStream(){
-  stopLiveStream();
-  if(!tok)return;
-  const stream=new AbortController();
-  liveStream=stream;
-  try{
-    const response=await fetch("/api/live/stream",{headers:{"x-token":tok},signal:stream.signal});
-    if(response.status===401){if(liveStream===stream)logout();return;}
-    if(!response.ok||!response.body)throw new Error("Market stream unavailable");
-    const reader=response.body.pipeThrough(new TextDecoderStream()).getReader();
-    let pending="";
-    try{
-      while(true){
-        const {done,value}=await reader.read();
-        if(done||stream.signal.aborted)break;
-        pending+=value;
-        let end;
-        while((end=pending.indexOf("\n\n"))!==-1){
-          const event=pending.slice(0,end);pending=pending.slice(end+2);
-          if(event.startsWith("data: "))receiveLivePrices(JSON.parse(event.slice(6)));
-        }
-      }
-    }finally{await reader.cancel().catch(()=>{});}
-  }catch(_){/* The normal poll continues updating the dashboard. */}
-  finally{
-    if(liveStream===stream&&!stream.signal.aborted&&tok)liveReconnect=setTimeout(connectLiveStream,5000);
-  }
-}
-function receiveLivePrices(event){
-  if(!PR||!ME)return;
-  PR.liveSync=event.liveSync;
-  const changes=new Map(event.instruments.map(i=>[i.sym,i]));
-  remember(event.instruments);
-  PR.instruments=PR.instruments.map(i=>changes.get(i.sym)||i);
-  mlist=mlist.map(i=>changes.get(i.sym)||i);
-  const selected=changes.get(sel);
-  renderPriceStatus();
-  if(changes.size){renderIndices();renderList();renderPages();}
-  if(selected){renderHead();renderTab();drawChart();est();}
-}
 async function tick(){
   if(!tok)return;
   const [p,m]=await Promise.all([api("prices"),api("me?viewed="+encodeURIComponent(sel||""))]);
@@ -551,7 +506,7 @@ function renderList(){
   $("sbar").classList.toggle("hide",!(flt==="Stocks"&&!q));
   let h=mlist.map(i=>{const p=prevPx[i.sym],c=p===undefined||p===i.ltp?"":(i.ltp>p?"fu":"fd");prevPx[i.sym]=i.ltp;
     const sub=esc(i.name);
-    return `<button class="item ${c} ${i.sym===sel?"sel":""}" data-s="${esc(i.sym)}" title="${PR?.liveSync?.enabled&&i.quoteAsOf?quoteLabel(i.quoteSource)+": "+quoteTime(i.quoteAsOf):"Competition price"}"><div><div class="sym">${esc(i.sym)}</div><div class="nm">${sub}</div></div><div class="pr r"><b>${inr(i.ltp)}</b><span class="${cls(i.chgPct)}">${sg(i.chgPct)}</span>${i.bse?`<span class="mu" style="display:block;font-size:11px">BSE ${n2(i.bse)}</span>`:""}</div></button>`;}).join("");
+    return `<button class="item ${c} ${i.sym===sel?"sel":""}" data-s="${esc(i.sym)}" title="Game price"><div><div class="sym">${esc(i.sym)}</div><div class="nm">${sub}</div></div><div class="pr r"><b>${inr(i.ltp)}</b><span class="${cls(i.chgPct)}">${sg(i.chgPct)}</span>${i.bse?`<span class="mu" style="display:block;font-size:11px">BSE ${n2(i.bse)}</span>`:""}</div></button>`;}).join("");
   if(!mlist.length)h=`<div class="empty">${q?"No company matches “"+esc(q)+"”.":flt==="Watchlist"?"Your watchlist is empty.<br>Open a stock and tap ☆.":flt==="IPO"?"No IPO share is trading yet.<br>New IPOs open in the IPO section.":"Nothing here."}</div>`;
   if((flt==="Stocks"||q)&&mtotal>mlist.length)h+=`<div style="padding:12px"><button class="btn" id="more" style="width:100%">Load more (${mlist.length} of ${mtotal})</button></div>`;
   else if(flt==="Stocks"||q)h+=`<div class="mu" style="text-align:center;padding:10px;font-size:12px">${mtotal} companies</div>`;
@@ -590,29 +545,28 @@ function renderHead(){
   const i=Q[sel];
   if(!i){$("head").innerHTML='<div class="empty" style="width:100%">Select a stock or commodity from the left to see its chart and analysis.</div>';return;}
   const w=ME.watchlist.includes(i.sym);
-  $("head").innerHTML=`<div><h2>${esc(i.sym)} <span class="pill">${esc(i.ipo?"New listing":i.kind==="IDX"?"Index":i.sector)}</span></h2><div class="mu">${esc(i.name)}${i.bse?` • BSE ${inr(i.bse)}`:""}</div>${PR.liveSync?.enabled&&i.quoteAsOf?`<div class="mu" style="font-size:11px">${quoteLabel(i.quoteSource)}: ${quoteTime(i.quoteAsOf)}${i.quoteDelayMinutes>0?" • "+i.quoteDelayMinutes+" min delay":""}</div>`:PR.liveSync?.enabled&&(isEq(i.sym)||i.sym==="NIFTY"||i.sym==="SENSEX")?'<div class="mu" style="font-size:11px">Saved price • awaiting a market quote</div>':""}</div>
+  $("head").innerHTML=`<div><h2>${esc(i.sym)} <span class="pill">${esc(i.ipo?"New listing":i.kind==="IDX"?"Index":i.sector)}</span></h2><div class="mu">${esc(i.name)}${i.bse?` • BSE ${inr(i.bse)}`:""}</div></div>
   <div class="price">${inr(i.ltp)}</div><div class="${cls(i.chg)}" style="font-size:16px;font-weight:700;padding-bottom:3px">${i.chg>=0?"+":""}${n2(i.chg)} (${sg(i.chgPct)})</div>
   <button class="star" style="color:${w?"var(--gold)":"var(--mu)"}" onclick="star()" title="Watchlist">${w?"★":"☆"}</button>`;
 }
 function star(){const on=!ME.watchlist.includes(sel);api("watchlist",{sym:sel,on}).then(j=>{if(j.ok){ME.watchlist=j.watchlist;renderHead();if(flt==="Watchlist")refreshList();}else toast(j.error);});}
-const quoteLabel=s=>({nse:"NSE India",yahoo:"Yahoo Finance",google:"Google Finance",world:"World price in rupees","browser-tradingview":"Browser relay · TradingView","browser-yahoo":"Browser relay · Yahoo"})[s]||"Market quote";
-const quoteTime=t=>new Date(t).toLocaleString("en-IN",{timeZone:"Asia/Kolkata",month:"short",day:"numeric",hour:"2-digit",minute:"2-digit",second:"2-digit"})+" IST";
-const liveRange=()=>rng==="LIVE1"||rng==="LIVE5";
+
+const liveRange=()=>rng==="LIVE1"||rng==="LIVE5"||rng==="ALL";
 /* Game candles: one-minute bars from the server, grouped into 5 minutes when asked. */
 function gameCandles(){
   const a=(CAN[sel]||[]).map(k=>k.slice()),i=Q[sel];
   if(a.length&&i&&i.ltp>0){const l=a[a.length-1];l[4]=i.ltp;l[2]=Math.max(l[2],i.ltp);l[3]=Math.min(l[3],i.ltp);}
-  if(rng!=="LIVE5")return a.slice(-120);
-  const out=[];
-  for(const k of a){const b=Math.floor(k[0]/300000)*300000,l=out[out.length-1];
+  if(rng==="LIVE1")return a.slice(-120);
+  // "Full game" fits the whole event on one chart by joining minutes together.
+  const size=(rng==="ALL"?Math.max(1,Math.ceil(a.length/120)):5)*60000,out=[];
+  for(const k of a){const b=Math.floor(k[0]/size)*size,l=out[out.length-1];
     if(l&&l[0]===b){l[2]=Math.max(l[2],k[2]);l[3]=Math.min(l[3],k[3]);l[4]=k[4];l[5]+=k[5];}else out.push([b,k[1],k[2],k[3],k[4],k[5]]);}
   return out.slice(-120);
 }
 function getCandles(){
   const d=DET[sel];if(!d||d.status!=="ok"||!d.candles)return null;
   let c,off=0,daily=true;
-  if(rng==="1D"){c=d.candles.i||[];daily=false;}
-  else{const all=d.candles.d,n={"1M":22,"3M":66,"6M":132,"1Y":999}[rng];off=Math.max(0,all.length-n);c=all.slice(off);}
+  {const all=d.candles.d,n={"1M":22,"3M":66,"6M":132,"1Y":999}[rng];off=Math.max(0,all.length-n);c=all.slice(off);}
   if(!c.length)return null;
   const i=Q[sel];c=c.slice();
   if(i&&i.ltp>0){const l=c[c.length-1];c[c.length-1]=[l[0],l[1],Math.max(l[2],i.ltp),Math.min(l[3],i.ltp),i.ltp,l[5]];}
@@ -627,13 +581,13 @@ function drawChart(){
   if(!eq&&!liveRange())rng="LIVE1";
   const live=liveRange(),cd=eq&&!live?getCandles():null;
   let tool="";
-  tool=`<div class="tool"><div class="seg" id="rngs">${[["LIVE1","Live 1m"],["LIVE5","Live 5m"]].concat(eq?["1D","1M","3M","6M","1Y"].filter(r=>r!=="1D"||!isCom(sel)).map(r=>[r,r]):[]).map(r=>`<button data-r="${r[0]}" class="${r[0]===rng?"on":""}">${r[1]}</button>`).join("")}</div><div class="seg" id="cts"><button data-c="candle" class="${ctype==="candle"?"on":""}">Candles</button><button data-c="line" class="${ctype==="line"?"on":""}">Line</button></div>${!live&&rng!=="1D"?`<label><input type="checkbox" data-o="sma20" ${ov.sma20?"checked":""}> SMA 20</label><label><input type="checkbox" data-o="sma50" ${ov.sma50?"checked":""}> SMA 50</label><label><input type="checkbox" data-o="bb" ${ov.bb?"checked":""}> Bollinger</label><div class="seg" id="subs">${[["vol","Volume"],["rsi","RSI"],["macd","MACD"]].map(x=>`<button data-u="${x[0]}" class="${x[0]===sub?"on":""}">${x[1]}</button>`).join("")}</div>`:""}</div>`;
+  tool=`<div class="tool"><div class="seg" id="rngs">${[["LIVE1","1 min"],["LIVE5","5 min"],["ALL","Full game"]].concat(eq?[["1M","1 month"],["6M","6 months"],["1Y","1 year"]]:[]).map(r=>`<button data-r="${r[0]}" class="${r[0]===rng?"on":""}">${r[1]}</button>`).join("")}</div><div class="seg" id="cts"><button data-c="candle" class="${ctype==="candle"?"on":""}">Candles</button><button data-c="line" class="${ctype==="line"?"on":""}">Line</button></div>${!live&&rng!=="1D"?`<label><input type="checkbox" data-o="sma20" ${ov.sma20?"checked":""}> SMA 20</label><label><input type="checkbox" data-o="sma50" ${ov.sma50?"checked":""}> SMA 50</label><label><input type="checkbox" data-o="bb" ${ov.bb?"checked":""}> Bollinger</label><div class="seg" id="subs">${[["vol","Volume"],["rsi","RSI"],["macd","MACD"]].map(x=>`<button data-u="${x[0]}" class="${x[0]===sub?"on":""}">${x[1]}</button>`).join("")}</div>`:""}</div>`;
   box.innerHTML=tool+'<div id="legend"></div><div id="chart"></div>';
   const el=$("chart"),W=Math.max(300,el.clientWidth),H=Math.max(220,Math.min(460,$("cscroll").clientHeight-el.offsetTop+$("cscroll").offsetTop-6));el.style.height=H+"px";
   let data;
   if(cd)data={c:cd.c,daily:cd.daily,ser:cd.daily?cd.series:null,off:cd.off};
   else data={c:live?gameCandles():[],daily:false,ser:null,off:0};
-  if(!data.c.length){el.innerHTML=`<div class="empty" style="padding-top:60px">${DET[sel]&&DET[sel].loading?"Loading chart…":live?"The chart starts when the market opens.":"Past prices are not available right now. Use the Live chart."}</div>`;CH=null;return;}
+  if(!data.c.length){el.innerHTML=`<div class="empty" style="padding-top:60px">${DET[sel]&&DET[sel].loading?"Loading chart…":live?"The chart starts when the market opens.":"Past prices are not available right now. Use the 1 min chart."}</div>`;CH=null;return;}
   const c=data.c,n=c.length,padL=8,padR=66,top=10,hasSub=canTrade(Q[sel]),subH=hasSub?Math.round(H*0.2):0,bot=22,gap=hasSub?14:0;
   const mainH=H-top-bot-subH-gap,plotW=W-padL-padR,step=plotW/Math.max(n,live?30:1);
   const sl=a=>a?a.slice(data.off,data.off+n):null,S=data.ser?{sma20:sl(data.ser.sma20),sma50:sl(data.ser.sma50),bbU:sl(data.ser.bbU),bbL:sl(data.ser.bbL),rsi:sl(data.ser.rsi),macd:sl(data.ser.macd),signal:sl(data.ser.signal),hist:sl(data.ser.hist)}:null;
@@ -763,10 +717,10 @@ function setSide(s){side=s;renderTicket();}
 $("tkt").addEventListener("click",e=>{const p=e.target.closest("#t-prod [data-p]");if(p){prod=p.dataset.p;renderTicket();}const x=e.target.closest("#t-ex [data-x]");if(x){ex=x.dataset.x;renderTicket();}const t=e.target.closest("#t-type [data-t]");if(t){otype=t.dataset.t;renderTicket();}});
 function est(){
   const i=Q[sel];if(!i||!$("t-go")||!ME)return;
-  const q=Math.floor(+$("t-qty").value)||0,px=otype==="LIMIT"&&+$("t-price").value>0?+$("t-price").value:otype==="SL"&&+$("t-trig").value>0?+$("t-trig").value:pxOn(i),val=Math.round(px*q*i.lot*100)/100;
+  const q=Math.floor(+$("t-qty").value)||0,px=otype==="LIMIT"&&+$("t-price").value>0?+$("t-price").value:otype==="SL"&&+$("t-trig").value>0?+$("t-trig").value:pxOn(i),base=Math.round(px*q*i.lot*100)/100,push=(i.impact||0)*Math.min(1,base/500000)*(side==="BUY"?1:-1),fp=otype==="LIMIT"?px:Math.round(px*(1+push)*100)/100,val=Math.round(fp*q*i.lot*100)/100;
   if($("x-nse")){$("x-nse").textContent=inr(i.ltp);$("x-bse").textContent=inr(i.bse);}
   $("t-bill").innerHTML=q>0?billHtml(val,billFor(val),side,true):"";
-  $("t-est").textContent=q>0?(prod==="MIS"?`Intraday blocks only about ${inr0(val/(ME.leverage||2))} as margin and closes by itself at ${PR.squareOffTime||"the end"}.`:`You have ${inr0(ME.cash)} in cash.`):"";
+  $("t-est").textContent=q>0?(prod==="MIS"?`Intraday blocks only about ${inr0(val/(ME.leverage||2))} as margin and closes by itself at ${PR.squareOffTime||"the end"}.`:`You have ${inr0(ME.cash)} in cash.`)+(fp!==px&&Math.abs(push)>=0.0005?` Your order is big enough to move the market, so the price is about ${inr(fp)}.`:""):"";
   const halted=i.circuit&&i.circuit.until>Date.now();
   const g=$("t-go");g.textContent=`${side} ${i.sym} on ${i.kind==="COM"?"MCX":ex}`;g.style.background=side==="BUY"?"var(--up)":"var(--dn)";g.style.color=side==="BUY"?"#fff":"#fff";g.disabled=!PR.open||q<1||halted;
   if(halted)$("t-est").textContent=`${i.circuit.direction==='upper'?'Upper':'Lower'} circuit: trading resumes at ${new Date(i.circuit.until).toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata',hour:'2-digit',minute:'2-digit',second:'2-digit'})} IST.`;
@@ -788,13 +742,13 @@ async function addAlert(){if(!sel)return toast("Select an instrument first");con
 function buildStatic(){renderTicket();renderHead();}
 function renderPriceStatus(){
   document.querySelectorAll(".mkt-status").forEach(e=>{e.textContent=PR.open?"Market open":"Trading paused";e.className="mkt-status pill "+(PR.open?"buy":"sell");});
-  const live=PR.liveSync, badge=$("feed-status");
+  const badge=$("feed-status");
   badge.hidden=false;
-  badge.textContent=live?.enabled?(({closed:"Market sync: outside hours",waiting:"Market sync: waiting for quotes",syncing:"Market quotes · 15s refresh",partial:"Market sync: some quotes unavailable",unavailable:"Market sync: retrying"})[live.status]||"Market sync: waiting"):(PR.priceMode==="sim"?"Practice prices":"Manual prices");
-  badge.title=live?.lastSyncAt?"Last successful sync: "+quoteTime(live.lastSyncAt):"";
+  badge.textContent="Game prices";
+  badge.title="Prices move with one year of real market data, news and what teams buy and sell";
 }
 function renderIndices(){
-  $("idx").innerHTML=PR.instruments.filter(i=>i.kind==="IDX").map(i=>`<button class="ix" data-s="${esc(i.sym)}" title="${PR.liveSync?.enabled?(i.quoteAsOf?quoteLabel(i.quoteSource)+": "+quoteTime(i.quoteAsOf):"Competition price"):"Competition price"}"><small>${esc(i.name)}</small><b>${n2(i.ltp)}</b><span class="${cls(i.chgPct)}">${sg(i.chgPct)}</span></button>`).join("");
+  $("idx").innerHTML=PR.instruments.filter(i=>i.kind==="IDX").map(i=>`<button class="ix" data-s="${esc(i.sym)}" title="Game price"><small>${esc(i.name)}</small><b>${n2(i.ltp)}</b><span class="${cls(i.chgPct)}">${sg(i.chgPct)}</span></button>`).join("");
 }
 function renderAll(){
   const m=ME;
@@ -909,7 +863,6 @@ const exch=i=>!i?"":i.kind==="COM"?"MCX":i.kind==="IDX"?"INDEX":"NSE + BSE";
 const istTime=t=>new Date(t).toLocaleTimeString("en-IN",{timeZone:"Asia/Kolkata",hour:"2-digit",minute:"2-digit",second:"2-digit",hour12:true}).toUpperCase();
 const istDay=t=>new Date(t).toLocaleDateString("en-CA",{timeZone:"Asia/Kolkata"});
 const sgn=v=>(v>=0?"+":"-")+"₹"+Math.abs(v).toLocaleString("en-IN",{minimumFractionDigits:2,maximumFractionDigits:2});
-const isLiveFeed=()=>!!(PR&&PR.liveSync&&PR.liveSync.enabled);
 const ptag=p=>`<span class="pt ${p==="MIS"?"mis":p==="CNC"?"cnc":"other"}">${p==="CNC"?"Delivery":p==="MIS"?"Intraday":esc(p)}</span>`;
 const lotOf=p=>p.lot||(Q[p.sym]&&Q[p.sym].lot)||1;
 const ST={EXECUTED:["exec","EXECUTED"],OPEN:["open","OPEN"],CANCELLED:["canc","CANCELLED"],REJECTED:["rej","REJECTED"]};
@@ -961,7 +914,7 @@ function renderPort(){
   const m=ME,P=m.positions.filter(p=>p.qty);
   const cost=P.reduce((s,p)=>s+Math.abs(p.qty)*p.avg*lotOf(p),0),cur=P.reduce((s,p)=>s+Math.abs(p.qty)*p.ltp*lotOf(p),0);
   $("ps-inv").textContent=f2(cost);$("ps-inv2").textContent="Across "+P.length+" open position"+(P.length===1?"":"s");
-  $("ps-cur").textContent=f2(cur);$("ps-cur2").textContent="Based on "+(isLiveFeed()?"market":"practice")+" prices";
+  $("ps-cur").textContent=f2(cur);$("ps-cur2").textContent="Based on game prices";
   $("ps-day").textContent=sgn(m.pnl);$("ps-day").className=cls(m.pnl);$("ps-day2").innerHTML=`<span class="${cls(m.pct)}">${sg(m.pct)}</span> &nbsp;since the start`;$("ps-a1").className="arrow "+cls(m.pnl);$("ps-a1").textContent=m.pnl>=0?"↗":"↘";
   const upct=cost?m.unrealized/cost*100:0;
   $("ps-unr").textContent=sgn(m.unrealized);$("ps-unr").className=cls(m.unrealized);$("ps-unr2").innerHTML=`<span class="${cls(upct)}">${sg(upct)}</span> &nbsp;all time`;$("ps-a2").className="arrow "+cls(m.unrealized);$("ps-a2").textContent=m.unrealized>=0?"↗":"↘";
@@ -969,7 +922,7 @@ function renderPort(){
   $("c-pos").textContent=P.length;$("c-hold").textContent=hold.length;$("c-ord").textContent=m.orders.length;
   document.querySelectorAll("#ptabs [data-pt]").forEach(b=>b.classList.toggle("on",b.dataset.pt===pTab));
   $("pwrap").classList.toggle("hide",pTab==="ord");$("owrap").classList.toggle("hide",pTab!=="ord");
-  $("p-upd").textContent="Updated "+(isLiveFeed()&&PR.liveSync.lastSyncAt?quoteTime(PR.liveSync.lastSyncAt):"just now");
+  $("p-upd").textContent="Updated just now";
   $("pchips").innerHTML=[["all","All"],["MIS","Intraday"],["CNC","Delivery"],["exec","Executed"],["pend","Pending"]].map(c=>`<button class="chip ${pFilter===c[0]?"on":""}" data-pf="${c[0]}">${c[1]}</button>`).join("");
   $("sqall").style.display=pTab==="ord"?"none":"";
   if(pTab!=="ord"){
@@ -1039,7 +992,7 @@ function renderWatch(){
     <td class="r">${i.bse?f2(i.bse):"—"}</td><td class="r"><b style="font-size:15px">${f2(i.ltp)}</b></td><td class="r pl"><b class="${cls(i.chg)}">${i.chg>=0?"+":"-"}₹${Math.abs(i.chg).toFixed(2)}</b><small class="${cls(i.chgPct)}">${sg(i.chgPct)}</small></td>
     <td><div class="qa"><button class="qb" data-wa="B" data-sym="${esc(i.sym)}" title="Buy">B</button><button class="qs" data-wa="S" data-sym="${esc(i.sym)}" title="Sell">S</button><button data-wa="A" data-sym="${esc(i.sym)}" title="Price alert">🔔</button><button class="qd" data-wa="D" data-sym="${esc(i.sym)}" title="Remove">🗑</button></div></td></tr>`;}).join("")||`<tr><td colspan="7" class="empty">${wList==="my"?"Your watchlist is empty. Search above to add a stock.":"Nothing in this list yet."}</td></tr>`)+"</tbody>";
   $("wfl").textContent=rows.length+" of "+wRows.length+" stocks";
-  $("wfm").textContent=isLiveFeed()?"Market quotes · Updated "+(PR.liveSync.lastSyncAt?quoteTime(PR.liveSync.lastSyncAt):"just now"):"Prices shown are for practice only · Updated just now";
+  $("wfm").textContent="Game prices · Updated just now";
   renderWSide();
 }
 function shortName(i){return String(i.name||i.sym).replace(/\s+(Limited|Ltd\.?|Passenger Vehicles)$/i,"");}
@@ -1057,9 +1010,9 @@ function renderWSide(){
   const rp=lo!=null&&hi!=null&&hi>lo?Math.max(0,Math.min(100,(i.ltp-lo)/(hi-lo)*100)):null;
   box.innerHTML=`<section><div style="display:flex;justify-content:space-between;align-items:flex-start"><div><h4 style="font-size:20px">${esc(i.sym)}</h4><div class="mu" style="font-size:12.5px;margin-top:3px">${esc(i.name)}${i.sector&&i.sector!=="Other"?" · "+esc(i.sector):""}</div></div><span class="tg">${exch(i)}</span></div>
   <div style="font-size:30px;font-weight:700;margin:14px 0 4px;letter-spacing:-.02em">${f2(i.ltp)}</div><div class="${cls(i.chg)}" style="font-weight:500;font-size:13.5px">${i.chg>=0?"+":"-"}₹${Math.abs(i.chg).toFixed(2)} (${i.chg>=0?"+":""}${i.chgPct.toFixed(2)}%)</div></section>
-  <section><div style="display:flex;justify-content:space-between;align-items:center"><h4>Market depth</h4><span class="pill ${isLiveFeed()?"buy":"neutral"}" style="padding:3px 10px;font-size:11.5px">${isLiveFeed()?"Live":"Practice"}</span></div>${depth}</section>
+  <section><div style="display:flex;justify-content:space-between;align-items:center"><h4>Market depth</h4><span class="pill neutral" style="padding:3px 10px;font-size:11.5px">Game</span></div>${depth}</section>
   <section><h4>52-week range</h4><div class="kv2" style="margin-top:10px"><span>Low<b>${lo!=null?f2(lo):"—"}</b></span><span style="text-align:right">High<b>${hi!=null?f2(hi):"—"}</b></span></div>${rp!=null?`<div class="rbar" style="margin-top:10px"><i style="width:${rp}%"></i><u style="left:${rp}%"></u></div>`:""}<div class="kv2"><span>Open<b>${f2(i.open)}</b></span><span>Prev. close<b>${f2(i.prev!=null?i.prev:i.open)}</b></span></div></section>
-  <section style="font-size:12px;color:var(--mu);padding:14px 20px">Indicative ${isLiveFeed()?"market":"practice market"} depth</section>`;
+  <section style="font-size:12px;color:var(--mu);padding:14px 20px">Example market depth, only for the game</section>`;
 }
 $("wlists").addEventListener("click",e=>{
   const b=e.target.closest("[data-wl]");if(!b)return;const k=b.dataset.wl;

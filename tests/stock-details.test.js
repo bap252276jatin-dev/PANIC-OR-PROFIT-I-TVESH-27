@@ -1,7 +1,7 @@
 'use strict';
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { createStockDetails, technicals, yahooProvider } = require('../stock-details');
+const { technicals, yahooProvider } = require('../stock-details');
 const lib = require('technicalindicators');
 const catalog = require('../stocks.json');
 
@@ -29,17 +29,6 @@ test('indicators match an independent library', () => {
   near(t.high52, Math.max(...walk.slice(-252).map((c) => c[2])), '52-week high');
   near(t.performance.w1, (values.at(-1) / values.at(-6) - 1) * 100, 'one week');
   assert.equal(t.buy + t.sell + t.neutral, t.signals.length);
-});
-
-test('requests are shared and cached, and a missing part stays empty instead of guessed', async () => {
-  let charts = 0, sums = 0;
-  const get = createStockDetails({ chart: async () => { charts++; return walk; }, summary: async () => { sums++; throw new Error('blocked'); } });
-  const [a, b] = await Promise.all([get('TCS.NS'), get('TCS.NS')]);
-  assert.deepEqual([charts, sums], [2, 1]);
-  assert.equal(a.status, 'ok'); assert.equal(a.partial, true); assert.equal(a.fundamentals, null); assert.ok(b.technicals);
-  await get('TCS.NS'); assert.deepEqual([charts, sums], [2, 1]);
-  const down = createStockDetails({ chart: async () => { throw new Error('off'); }, summary: async () => { throw new Error('off'); } });
-  assert.equal((await down('TCS.NS')).status, 'unavailable');
 });
 
 test('Yahoo fundamentals keep missing numbers as null and convert ratios to percent', async (t) => {

@@ -19,14 +19,14 @@ function createStore(url) {
   };
   return {
     enabled: true,
-    async load() {
+    async load(id = 'panic-or-profit-beta') {
       await init();
-      const r = await pool.query("SELECT data FROM tvesh_state WHERE id = 'panic-or-profit'");
+      const r = await pool.query("SELECT data FROM tvesh_state WHERE id = $1", [id]);
       return r.rows[0] ? r.rows[0].data : null;
     },
-    async save(text) {
+    async save(text, id = 'panic-or-profit-beta') {
       await init();
-      await pool.query("INSERT INTO tvesh_state (id, data, updated_at) VALUES ('panic-or-profit', $1, now()) ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data, updated_at = now()", [text]);
+      await pool.query("INSERT INTO tvesh_state (id, data, updated_at) VALUES ($2, $1, now()) ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data, updated_at = now()", [text, id]);
     }
   };
 }

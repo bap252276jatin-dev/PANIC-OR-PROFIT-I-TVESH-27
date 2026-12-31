@@ -23,14 +23,12 @@ function html(id, value) {
 function renderClock() {
   if (!state) return;
   const now = state.now + (performance.now() - receivedAt);
-  const { weekday, openAt, closeAt } = state.schedule;
   const status = byId('market-status');
   status.className = 'status ' + (state.open ? 'live' : 'paused');
   status.lastElementChild.textContent = state.open ? 'TRADING OPEN' : 'TRADING PAUSED';
-  // Count down to what matters now: IPO closing, then the round timer, then the exchange close.
+  // Count down to what matters now: IPO closing, then the round timer.
   const ipoEnd = state.ipo?.status === 'OPEN' && state.ipo.endsAt;
-  const [end, label] = ipoEnd ? [ipoEnd, 'IPO CLOSES'] : state.roundEndsAt ? [state.roundEndsAt, 'ROUND ENDS']
-    : weekday && now >= openAt && now < closeAt ? [closeAt, 'TO 3:30 PM'] : [0, ''];
+  const [end, label] = ipoEnd ? [ipoEnd, 'IPO CLOSES'] : state.roundEndsAt ? [state.roundEndsAt, 'ROUND ENDS'] : [0, ''];
   const remaining = Math.max(0, Math.ceil((end - now) / 1000));
   byId('countdown').hidden = !end;
   byId('time-left').textContent = [Math.floor(remaining / 3600), Math.floor(remaining / 60) % 60, remaining % 60]
@@ -67,32 +65,17 @@ function renderIpo() {
 }
 let shownResult = '';
 
-function quoteFresh(q, now, schedule) {
-  return q.quoteSource && schedule.weekday && now >= schedule.openAt && now < schedule.closeAt &&
-    q.quoteAsOf >= schedule.openAt && now - q.quoteAsOf <= ((q.quoteDelayMinutes || 0) + 5) * 60_000;
-}
-
 function renderMarkets() {
   for (const q of state.indices) {
     const id = q.sym.toLowerCase();
     byId(id + '-price').textContent = decimal.format(q.ltp);
     const change = byId(id + '-change');
-    const fresh = quoteFresh(q, state.now, state.schedule);
-    const label = fresh ? q.quoteDelayMinutes > 0 ? q.quoteDelayMinutes + 'm delay' : 'Exchange'
-      : q.quoteAsOf ? 'Last quote' : 'Game';
     change.className = color(q.chgPct);
-    change.textContent = signed(q.chg) + ' (' + signed(q.chgPct) + '%) · ' + label;
+    change.textContent = signed(q.chg) + ' (' + signed(q.chgPct) + '%)';
   }
-  byId('stock-count').textContent = state.moverLiveSync
-    ? whole.format(state.moverCount) + ' PRICES · ' + whole.format(state.moverFreshCount) + ' RECENT QUOTES'
-    : whole.format(state.moverCount) + ' PRICES IN THE GAME';
-  const anyQuote = state.stocks.some((q) => quoteFresh(q, state.now, state.schedule));
-  byId('tape-mode').textContent = anyQuote ? 'EXCHANGE / COMPETITION' : 'COMPETITION PRICES';
-  const mover = (p) => {
-    const recent = quoteFresh(p, state.now, state.schedule);
-    const age = state.moverLiveSync ? (recent ? (p.quoteDelayMinutes > 0 ? ' · ' + p.quoteDelayMinutes + 'm delay' : '') : ' · last price') : '';
-    return '<div class="mover"><b>' + safe(p.sym) + '<small class="mover-age">' + safe(age) + '</small></b><span class="' + color(p.chgPct) + '">' + signed(p.chgPct) + '%</span></div>';
-  };
+  byId('stock-count').textContent = whole.format(state.moverCount) + ' PRICES IN THE GAME';
+  byId('tape-mode').textContent = 'GAME PRICES';
+  const mover = (p) => '<div class="mover"><b>' + safe(p.sym) + '</b><span class="' + color(p.chgPct) + '">' + signed(p.chgPct) + '%</span></div>';
   html('gainers', state.gainers.map(mover).join('') || empty('No gainers'));
   html('losers', state.losers.map(mover).join('') || empty('No losers'));
   ribbon('stock-ribbon', state.stocks.map((p) => '<b>' + safe(p.sym) + '</b> &nbsp;' + money(p.ltp) +

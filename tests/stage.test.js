@@ -50,6 +50,7 @@ test('movement includes previous ranks outside the visible top ten', () => {
 
 test('the projector gets standings, IPO results and news without any secret', { timeout: 40000 }, async (t) => {
   const g = await startGame(t);
+  await g.admin('setPriceMode', { mode: 'frozen' });
   for (const slug of ['/live-screen', '/screen']) assert.match((await g.call(slug)).body, /Live Leaderboard/);
   const a = await g.team('Alpha Bulls (SRCC)'), b = await g.team('Beta');
   const snap = async () => {

@@ -116,7 +116,7 @@ tr:last-child td{border-bottom:0}
   <header class="top">
     <div class="headbrand">
       <span class="logobox"><img src="/udyamita-logo.jpg" alt="Udyamita" height="32"></span>
-      <div><h1>Panic or Profit · Control Room <span id="mktPill" class="pill off">MARKET PAUSED</span></h1>
+      <div><h1>Panic or Profit · Control Room <span id="mktPill" class="pill off">MARKET CLOSED</span></h1>
       <small>Udyamita, SGND Khalsa College &nbsp;|&nbsp; <span id="modeLine"></span></small></div>
     </div>
     <div class="row">
@@ -149,24 +149,37 @@ tr:last-child td{border-bottom:0}
       <div class="grid g2" style="margin-top:12px">
         <div class="card">
           <h2>Market</h2>
-          <p class="hint">The Open Market and Pause Market buttons control whether teams can trade.</p>
+          <p class="hint">While the market is closed, prices stand still and teams cannot trade. IPO applications still work.</p>
           <div class="row">
             <button class="good" id="btnOpen">Open Market</button>
-            <button class="warn" id="btnPause">Pause Market</button>
+            <button class="warn" id="btnPause">Close Market</button>
           </div>
-          <label for="volMult">Volatility multiplier (0.2 – 5, default 1)</label>
+          <label for="volMult">Size of moves (0.2 to 5, normal is 1)</label>
           <div class="row">
             <input id="volMult" type="number" step="0.1" min="0.2" max="5" class="grow" value="1">
             <button id="btnVol">Apply</button>
           </div>
-          <div class="sw"><span>Live market sync<small id="liveSyncStatus">Off</small><small id="liveRelayStatus"></small><small id="extraStatus"></small></span><button id="btnLiveSync" class="sm" aria-label="Live NSE Market Sync" aria-pressed="false">OFF</button></div>
-          <p class="hint">Market quotes refresh every 15 seconds, Monday to Friday, 9:15 AM to 3:30 PM IST. Keep this page open for the browser relay. Quotes may be delayed. Turn sync on <b>before</b> you open the market, so teams never trade on yesterday's prices. News and your own price moves still work while sync is on. IPO shares have no real exchange price, so they move by themselves.</p>
-          <label>Manual price mode</label>
-          <div class="seg"><button id="pmFrozen">FROZEN (saved prices)</button><button id="pmSim">SIMULATED (random moves)</button></div>
-          <p class="hint" style="margin-top:6px">Frozen: prices stay still until news or you move them. Simulated: prices move randomly while the market is open. Neither mode is a live market feed.</p>
+          <label>How prices move</label>
+          <div class="seg"><button id="pmPast">1-YEAR DATA</button><button id="pmSim">SIMULATED</button><button id="pmFrozen">STILL</button></div>
+          <p class="hint" style="margin-top:6px">1-year data: real past days, played in random order. Simulated: random moves, as a backup. Still: only news and your own moves change prices.</p>
+          <div class="warnbox hidden" id="pastWarn"></div>
           <label for="allocationLimit">Most a team can put in one stock or commodity</label>
           <div class="row"><select id="allocationLimit" class="grow"><option value="0.3">30% of team net worth</option><option value="0.4">40% of team net worth</option></select><button id="saveAllocation">Save limit</button></div>
-          <p class="hint">A 20% move pauses that stock for 5 minutes. Intraday trades use 2× leverage.</p>
+          <p class="hint">A 20% move inside 5 minutes stops that stock for 5 minutes. Intraday trades use 2× leverage.</p>
+        </div>
+
+        <div class="card">
+          <h2>1-year data</h2>
+          <p class="hint">Load it once before the event, with the market closed. After that the game needs no price website.</p>
+          <p id="pastStatus" style="margin:6px 0"></p>
+          <div class="row"><button class="primary" id="btnLoadPast">Load 1-year data</button><button id="btnPastCsv">Upload CSV files</button><input type="file" id="pastFiles" accept=".csv,text/csv" multiple class="hidden" aria-label="1-year price CSV files"></div>
+          <p class="hint" style="margin-top:8px">CSV is only needed if loading fails: one file for each stock, named like <code>RELIANCE.csv</code>, with Date, Open, High, Low, Close.</p>
+          <div class="f3">
+            <div><label for="daySeconds">One past day plays in</label><select id="daySeconds"><option value="30">30 seconds</option><option value="60">1 minute</option><option value="120">2 minutes</option><option value="180">3 minutes</option></select></div>
+            <div><label for="demandShare">Demand and supply %</label><input id="demandShare" type="number" min="0" max="50" step="5"></div>
+          </div>
+          <div class="row" style="margin-top:10px"><button class="primary" id="btnEngine">Save</button></div>
+          <p class="hint" id="splitNote" style="margin-top:8px"></p>
         </div>
 
         <div class="card">
@@ -326,14 +339,13 @@ tr:last-child td{border-bottom:0}
         </div>
         <div class="card">
           <h2>Move a price by hand</h2>
-          <p class="hint">Works on one stock, a commodity, a sector or all stocks. No news is shown. Works with live sync on too.</p>
+          <p class="hint">Works on one stock, a commodity, a sector or all stocks. No news is shown. The price then continues from there.</p>
           <label for="mvTarget">Stock, commodity or sector</label><select id="mvTarget"></select>
           <div class="f3">
             <div><label for="mvPct">Move by %</label><div class="row"><input id="mvPct" type="number" step="0.5" min="-25" max="25" class="grow"><button class="primary" id="btnMove">Move</button></div></div>
             <div><label for="mvPrice">Or set exact price ₹</label><div class="row"><input id="mvPrice" type="number" step="0.01" class="grow"><button id="btnSetPrice">Set</button></div></div>
           </div>
-          <div class="row" style="margin-top:10px"><button class="sm" id="btnResetMoves">Put all stocks back on real market price</button></div>
-          <p class="hint" style="margin-top:10px">Before the event, set gold, silver and crude to that day's MCX price here. With live sync on they then follow the world price in rupees.</p>
+          <p class="hint" style="margin-top:10px">Before the event, set gold, silver and crude to that day's MCX price here. They then move like their own past year.</p>
         </div>
       </div>
       <div class="card" style="margin-top:12px">
@@ -343,7 +355,7 @@ tr:last-child td{border-bottom:0}
       </div>
       <div class="card" style="margin-top:12px">
         <h2>All prices now</h2>
-        <div class="tablewrap"><table><thead><tr><th>Stock</th><th>Sector</th><th>NSE / MCX</th><th>BSE</th><th>Change</th><th>Moved by you</th></tr></thead><tbody id="priceBody"></tbody></table></div>
+        <div class="tablewrap"><table><thead><tr><th>Stock</th><th>Sector</th><th>NSE / MCX</th><th>BSE</th><th>Change</th><th>From data</th><th>From demand</th><th>News and you</th></tr></thead><tbody id="priceBody"></tbody></table></div>
       </div>
       <div class="card" style="margin-top:12px"><h2>News already shown</h2><div class="tablewrap"><table style="min-width:520px"><thead><tr><th>Time</th><th>Headline</th><th>Price moves</th></tr></thead><tbody id="newsBody"></tbody></table></div></div>
     </section>
@@ -432,7 +444,6 @@ tr:last-child td{border-bottom:0}
 
 <div id="toast"></div>
 
-<script src="/browser-relay.js"></script>
 <script>
 (function () {
   'use strict';
@@ -440,7 +451,6 @@ tr:last-child td{border-bottom:0}
   var S = null;
   var $ = function (id) { return document.getElementById(id); };
   var toastTimer = null;
-  var relayBusy = false, relayMessage = '', relayEpoch = 0;
 
   function esc(s) { return String(s === undefined || s === null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function inr(n) { var v = Number(n) || 0; return (v < 0 ? '-' : '') + '\u20B9' + Math.abs(v).toLocaleString('en-IN', { maximumFractionDigits: 0 }); }
@@ -476,7 +486,7 @@ tr:last-child td{border-bottom:0}
 
   /* ---------------- login ---------------- */
   function showApp() { $('loginView').classList.add('hidden'); $('app').classList.remove('hidden'); setLinks(); refresh(); }
-  function signOut() { KEY = ''; S = null; relayEpoch++; relayMessage = ''; sessionStorage.removeItem('pop_admin_key'); $('app').classList.add('hidden'); $('loginView').classList.remove('hidden'); }
+  function signOut() { KEY = ''; S = null; sessionStorage.removeItem('pop_admin_key'); $('app').classList.add('hidden'); $('loginView').classList.remove('hidden'); }
   function doLogin() {
     var pw = $('pw').value;
     $('loginErr').textContent = '';
@@ -512,32 +522,10 @@ tr:last-child td{border-bottom:0}
   function refresh() {
     if (!KEY) return;
     api('/api/admin/state').then(function (st) {
-      var wasEnabled = S && S.liveSync && S.liveSync.enabled;
       S = st; render();
-      if (!wasEnabled && st.liveSync && st.liveSync.enabled) pollRelay();
     }).catch(function () {});
   }
   setInterval(refresh, 3000);
-  async function pollRelay() {
-    if (relayBusy || !KEY || !S || !S.liveSync || !S.liveSync.enabled || S.liveSync.status === 'closed') return;
-    relayBusy = true;
-    var epoch = relayEpoch;
-    try {
-      var request = await api('/api/admin/live-quotes');
-      if (!request.enabled || request.status === 'closed' || epoch !== relayEpoch || !KEY) return;
-      var quotes = await window.PopBrowserRelay.fetchQuotes(request.symbols);
-      if (epoch !== relayEpoch || !KEY) return;
-      if (!quotes.length) throw new Error('No usable browser quotes');
-      var result = await api('/api/admin/live-quotes', { method: 'POST', body: { quotes: quotes, requestedSymbols: request.symbols, generation: request.generation } });
-      relayMessage = result.accepted ? '' : 'No newer browser quotes accepted';
-    } catch (error) {
-      if (epoch === relayEpoch) relayMessage = 'Browser relay unavailable';
-    } finally {
-      relayBusy = false;
-      if (epoch === relayEpoch && KEY) refresh();
-    }
-  }
-  setInterval(pollRelay, 15000);
 
   function setIfIdle(el, v) { if (document.activeElement !== el) el.value = v; }
 
@@ -548,29 +536,26 @@ tr:last-child td{border-bottom:0}
   }
   function render() {
     var c = S.config;
-    var pill = $('mktPill'); pill.textContent = c.open ? 'MARKET OPEN' : 'MARKET PAUSED'; pill.className = 'pill ' + (c.open ? 'on' : 'off');
+    var pill = $('mktPill'); pill.textContent = c.open ? 'MARKET OPEN' : 'MARKET CLOSED'; pill.className = 'pill ' + (c.open ? 'on' : 'off');
     $('modeLine').textContent = 'Mode: ' + modeText(c);
-    var live = S.liveSync || {};
-    $('btnLiveSync').textContent = live.enabled ? 'ON' : 'OFF';
-    $('btnLiveSync').setAttribute('aria-pressed', String(!!live.enabled));
-    $('btnLiveSync').classList.toggle('good', !!live.enabled);
-    var sourceNames = {nse:'NSE India',yahoo:'Yahoo Finance',google:'Google Finance','browser-tradingview':'Browser Live Relay (TradingView)','browser-yahoo':'Browser Live Relay (Yahoo)'};
-    var sources = (live.sources || []).map(function (source) { return sourceNames[source]; }).filter(Boolean).join(' / ');
-    var status = ({off:'Manual prices',closed:'Outside exchange hours',waiting:'Waiting for current quotes',unavailable:'No quote source connected; keeping the last prices'})[live.status];
-    $('liveSyncStatus').textContent = status || (sources ? 'Connected: ' + sources + (live.status === 'partial' ? ' (some quotes unavailable)' : '') : 'Waiting for current quotes');
-    $('liveRelayStatus').textContent = !live.enabled || live.status === 'closed' ? '' :
-      (live.lastSyncAt ? 'Last sync: ' + hhmm(live.lastSyncAt) + ' · Quotes may be delayed' : 'Browser relay waiting for quotes') + (relayMessage ? ' · ' + relayMessage : '');
+    var pst = S.past, names = { past: 'pmPast', sim: 'pmSim', frozen: 'pmFrozen' };
+    Object.keys(names).forEach(function (k) { $(names[k]).classList.toggle('active', c.priceMode === k); });
+    $('pastStatus').innerHTML = pst.loading ? '<b>Loading… this can take a minute.</b>' : pst.days ? '<span class="pill on">LOADED</span> ' + pst.symbols.length + ' of 23, ' + pst.days + ' days (' + esc(pst.from) + ' to ' + esc(pst.to) + '), ' + esc(pst.source) + (pst.missing.length ? '<br><span class="neg">No data, moves randomly: ' + esc(pst.missing.join(', ')) + '</span>' : '') : '<span class="pill off">NOT LOADED</span>';
+    $('btnLoadPast').disabled = pst.loading;
+    $('pastWarn').classList.toggle('hidden', !(c.priceMode === 'past' && pst.active !== 'past'));
+    $('pastWarn').textContent = '1-year data is not loaded yet, so prices will move randomly until you load it.';
+    if (!$('daySeconds').dataset.dirty) setIfIdle($('daySeconds'), String(c.daySeconds));
+    if (!$('demandShare').dataset.dirty) setIfIdle($('demandShare'), c.demandShare);
+    $('splitNote').textContent = 'Now: data ' + (100 - c.demandShare) + '%, demand ' + c.demandShare + '%. News is added on top.';
     $('stageFreeze').textContent = S.stageFrozenAt ? 'Reveal live leaderboard' : 'Freeze leaderboard';
     $('stageFreeze').setAttribute('aria-pressed', String(!!S.stageFrozenAt));
-    $('pmFrozen').classList.toggle('active', (c.priceMode || 'frozen') === 'frozen'); $('pmSim').classList.toggle('active', c.priceMode === 'sim');
+
     setIfIdle($('allocationLimit'), String(c.allocationLimit || 0.4));
     $('stUsers').textContent = S.stats.users; $('stOnline').textContent = S.stats.online; $('stTrades').textContent = S.stats.trades; $('stFee').textContent = inr2(S.feeTotals.platform);
     ['brokerage', 'tax', 'platform', 'slippage'].forEach(function (k) { var el = $('fe' + k[0].toUpperCase() + k.slice(1)); if (!el.dataset.dirty) setIfIdle(el, c.fees[k]); });
     var rate = c.fees.brokerage + c.fees.tax + c.fees.platform + c.fees.slippage;
     $('feeNote').textContent = 'Now: ' + inr2(rate * 1000) + ' on every ₹1,00,000 traded';
     $('feeTotals').textContent = 'Collected so far: brokerage ' + inr2(S.feeTotals.brokerage) + ', tax ' + inr2(S.feeTotals.tax) + ', Udyamita Platform Fee ' + inr2(S.feeTotals.platform) + ', slippage ' + inr2(S.feeTotals.slippage);
-    var ex = S.extraSync || {};
-    $('extraStatus').textContent = !live.enabled ? '' : 'BSE prices: ' + (ex.bseAt ? 'updated ' + hhmm(ex.bseAt) : 'waiting') + ' · Gold, silver, crude: ' + (ex.commodityAt ? 'updated ' + hhmm(ex.commodityAt) : 'waiting') + (ex.failed ? ' · Yahoo not reachable, retrying' : '');
     setIfIdle($('volMult'), c.volMult); setIfIdle($('sqTime'), c.squareOffTime); setIfIdle($('annText'), c.announcement || '');
     $('btnAutoSq').textContent = c.autoSquareOff ? 'ON' : 'OFF'; $('btnAutoSq').className = 'sm ' + (c.autoSquareOff ? 'good' : '');
     $('btnSingle').textContent = c.singleDevice ? 'ON' : 'OFF'; $('btnSingle').className = 'sm ' + (c.singleDevice ? 'good' : '');
@@ -702,7 +687,7 @@ tr:last-child td{border-bottom:0}
         (n.impacts.map(function (x, k) { return '<span class="move">' + esc(tname(x.target)) + ' <input type="number" step="0.5" min="-25" max="25" value="' + x.pct + '" data-k="' + k + '" aria-label="' + esc(tname(x.target)) + ' move %">%</span>'; }).join('') || '<small>No price move</small>') + '</div></div><div class="row">' +
         (n.shownAt ? '<small>Shown ' + hhmm(n.shownAt) + '</small><button class="sm" data-nk="again">Show again</button>' : '<button class="primary" data-nk="show">Show</button>') + (n.own ? '<button class="sm bad" data-nk="del">Delete</button>' : '') + '</div></div>';
     }).join(''));
-    put($('priceBody'), S.instruments.map(function (i) { return '<tr><td><b>' + esc(i.sym) + '</b> <span style="color:var(--muted)">' + esc(i.name) + '</span></td><td>' + esc(i.sector) + '</td><td>' + inr2(i.price) + '</td><td>' + (i.bse ? inr2(i.bse) : '-') + '</td><td class="' + (i.chgPct >= 0 ? 'pos' : 'neg') + '">' + sg(i.chgPct) + '</td><td>' + (i.moved ? sg(i.moved) : '-') + '</td></tr>'; }).join(''));
+    put($('priceBody'), S.instruments.map(function (i) { return '<tr><td><b>' + esc(i.sym) + '</b> <span style="color:var(--muted)">' + esc(i.name) + '</span></td><td>' + esc(i.sector) + '</td><td>' + inr2(i.price) + '</td><td>' + (i.bse ? inr2(i.bse) : '-') + '</td><td class="' + (i.chgPct >= 0 ? 'pos' : 'neg') + '">' + sg(i.chgPct) + '</td><td>' + sg(i.fromData) + '</td><td>' + sg(i.fromDemand) + '</td><td>' + (i.fromNews ? sg(i.fromNews) : '-') + '</td></tr>'; }).join(''));
     put($('newsBody'), S.news.map(function (n) { return '<tr><td>' + hhmm(n.t) + '</td><td style="white-space:normal">' + esc(n.headline) + '</td><td>' + ((n.impacts || []).map(function (x) { return esc(tname(x.target)) + ' ' + sg(x.pct); }).join(', ') || '-') + '</td></tr>'; }).join('') || '<tr><td colspan="3" style="color:var(--muted)">No news yet.</td></tr>');
   }
   $('newsBank').addEventListener('click', function (e) {
@@ -721,7 +706,6 @@ tr:last-child td{border-bottom:0}
     if (Math.abs(pct) > 25) { if (!confirm('This moves ' + i.name + ' by ' + pct.toFixed(1) + '%. Continue?')) return; body.force = true; }
     act(body, 'Price set.').then(function () { $('mvPrice').value = ''; }).catch(function () {});
   };
-  $('btnResetMoves').onclick = function () { quiet(act({ action: 'resetMoves' }, 'Stocks are back on market prices.')); };
   $('btnFees').onclick = function () {
     var ids = { brokerage: 'feBrokerage', tax: 'feTax', platform: 'fePlatform', slippage: 'feSlippage' }, b = { action: 'setFees' };
     Object.keys(ids).forEach(function (k) { b[k] = $(ids[k]).value; });
@@ -783,10 +767,21 @@ tr:last-child td{border-bottom:0}
     if (t === 'WIPE') act({ action: 'wipeAll' }, 'Everything wiped.');
   };
 
-  $('btnLiveSync').onclick = function () {
-    if (S) act({ action: 'setLiveNseSync', on: !S.liveSync?.enabled }, 'Live market sync updated.');
+  $('pmPast').onclick = function () { quiet(act({ action: 'setPriceMode', mode: 'past' }, 'Prices now follow the 1-year data.')); };
+  $('btnLoadPast').onclick = function () {
+    this.disabled = true; toast('Loading 1-year data…', 'ok');
+    api('/api/admin/load-past', { method: 'POST', body: {} }).then(function (j) { toast('Loaded ' + j.loaded + ' of 23.' + (j.failed.length ? ' Not loaded: ' + j.failed.join(', ') : ''), j.failed.length ? 'err' : 'ok'); }).catch(function (e) { toast(e.message, 'err'); }).then(refresh);
   };
-  $('pmFrozen').onclick = function () { act({ action: 'setPriceMode', mode: 'frozen' }, 'Price movement frozen at current values.'); };
+  $('btnPastCsv').onclick = function () { $('pastFiles').click(); };
+  $('pastFiles').onchange = function () {
+    var el = this;
+    Promise.all(Array.prototype.map.call(el.files, function (f) { return f.text().then(function (t) { return { name: f.name, text: t }; }); })).then(function (files) {
+      return files.length ? api('/api/admin/past-csv', { method: 'POST', body: { files: files } }) : null;
+    }).then(function (j) { if (j) toast('Loaded ' + j.loaded + ' file(s).' + (j.problems.length ? ' ' + j.problems.join(' ') : ''), j.problems.length ? 'err' : 'ok'); }).catch(function (e) { toast(e.message, 'err'); }).then(function () { el.value = ''; refresh(); });
+  };
+  ['daySeconds', 'demandShare'].forEach(function (id) { $(id).oninput = function () { this.dataset.dirty = '1'; }; });
+  $('btnEngine').onclick = function () { act({ action: 'setEngine', daySeconds: Number($('daySeconds').value), demandShare: $('demandShare').value }, 'Saved.').then(function () { delete $('daySeconds').dataset.dirty; delete $('demandShare').dataset.dirty; }).catch(function () {}); };
+  $('pmFrozen').onclick = function () { act({ action: 'setPriceMode', mode: 'frozen' }, 'Prices stand still now.'); };
   $('pmSim').onclick = function () { act({ action: 'setPriceMode', mode: 'sim' }, 'Simulated price movement ON.'); };
 
   /* ---------------- access ---------------- */
