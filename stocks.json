@@ -1,0 +1,22 @@
+[
+{"s":"HDFCBANK","n":"HDFC Bank","sec":"Banking","p":857.25,"pc":862,"o":857.9,"h":866.25,"l":855.3,"t":284059.4,"n5":1},
+{"s":"ICICIBANK","n":"ICICI Bank","sec":"Banking","p":1593.4,"pc":1611,"o":1604,"h":1616,"l":1584.9,"t":142755.8,"n5":1},
+{"s":"INFY","n":"Infosys","sec":"IT","p":1151.3,"pc":1183,"o":1179,"h":1179,"l":1151.3,"t":115994.1,"n5":1},
+{"s":"TCS","n":"Tata Consultancy Services","sec":"IT","p":2572.5,"pc":2640.3,"o":2629.9,"h":2629.9,"l":2563.1,"t":84532.1,"n5":1},
+{"s":"TMPV","n":"Tata Motors Passenger Vehicles","sec":"Auto","p":258,"pc":262,"o":261,"h":261.8,"l":257.5,"t":19679.4,"n5":1},
+{"s":"MARUTI","n":"Maruti Suzuki India","sec":"Auto","p":13765,"pc":14015,"o":14015,"h":14060,"l":13700,"t":54483.5,"n5":1},
+{"s":"RELIANCE","n":"Reliance Industries","sec":"Oil and gas","p":1382.6,"pc":1396.2,"o":1393.8,"h":1398,"l":1373.1,"t":168248.4,"n5":1},
+{"s":"ONGC","n":"Oil and Natural Gas Corporation","sec":"Oil and gas","p":224.31,"pc":222.88,"o":223.5,"h":224.95,"l":222.69,"t":18854.9,"n5":1},
+{"s":"BHARTIARTL","n":"Bharti Airtel","sec":"Telecom","p":2067.9,"pc":2102.5,"o":2089,"h":2102.5,"l":2056.5,"t":75116.8,"n5":1},
+{"s":"IDEA","n":"Vodafone Idea","sec":"Telecom","p":11.55,"pc":11.6,"o":11.6,"h":11.73,"l":11.52,"t":19338,"n5":1},
+{"s":"HINDUNILVR","n":"Hindustan Unilever","sec":"FMCG","p":2117.2,"pc":2130.8,"o":2131.2,"h":2146.8,"l":2114.8,"t":49626.2,"n5":1},
+{"s":"ITC","n":"ITC","sec":"FMCG","p":304.7,"pc":307,"o":307.5,"h":308.05,"l":303.65,"t":38232.8,"n5":1},
+{"s":"SUNPHARMA","n":"Sun Pharmaceutical Industries","sec":"Pharma","p":1899.9,"pc":1915.7,"o":1912.1,"h":1917.3,"l":1890.5,"t":31496.8,"n5":1},
+{"s":"CIPLA","n":"Cipla","sec":"Pharma","p":1439.9,"pc":1450,"o":1451,"h":1453,"l":1434.9,"t":14477.6,"n5":1},
+{"s":"TATASTEEL","n":"Tata Steel","sec":"Metals","p":163.94,"pc":163.54,"o":164.7,"h":166.6,"l":163.6,"t":72339.3,"n5":1},
+{"s":"HINDALCO","n":"Hindalco Industries","sec":"Metals","p":923,"pc":915.5,"o":928,"h":934.3,"l":913.3,"t":90116.9,"n5":1},
+{"s":"ZEEL","n":"Zee Entertainment Enterprises","sec":"Media","p":67.08,"pc":66,"o":66,"h":67.4,"l":65.8,"t":4584,"n5":1},
+{"s":"SUNTV","n":"Sun TV Network","sec":"Media","p":640.75,"pc":651.1,"o":648,"h":649.9,"l":635.3,"t":1859.2,"n5":1},
+{"s":"ETERNAL","n":"Zomato (Eternal)","sec":"Internet and travel","p":363,"pc":367.7,"o":368,"h":371.3,"l":360.8,"t":69052.4,"n5":1},
+{"s":"IRCTC","n":"IRCTC (Indian Railway Catering and Tourism)","sec":"Internet and travel","p":458.65,"pc":454.2,"o":454.2,"h":465.95,"l":452.8,"t":5362.9,"n5":1}
+]

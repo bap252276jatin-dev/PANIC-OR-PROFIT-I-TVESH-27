@@ -1,0 +1,26 @@
+[
+ {
+  "s": "GOLD",
+  "n": "Gold (10 g)",
+  "unit": "10 g",
+  "p": 124565,
+  "pc": 123120,
+  "y": "GC=F"
+ },
+ {
+  "s": "SILVER",
+  "n": "Silver (1 kg)",
+  "unit": "1 kg",
+  "p": 151417,
+  "pc": 152730,
+  "y": "SI=F"
+ },
+ {
+  "s": "CRUDE",
+  "n": "Crude oil (1 barrel)",
+  "unit": "1 barrel",
+  "p": 7241,
+  "pc": 7433,
+  "y": "CL=F"
+ }
+]
