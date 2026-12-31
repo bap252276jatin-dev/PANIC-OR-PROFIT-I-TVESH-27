@@ -172,8 +172,8 @@ tr:last-child td{border-bottom:0}
           <h2>1-year data</h2>
           <p class="hint">Load it once before the event, with the market closed. After that the game needs no price website.</p>
           <p id="pastStatus" style="margin:6px 0"></p>
-          <div class="row"><button class="primary" id="btnLoadPast">Load 1-year data</button><button id="btnPastCsv">Upload CSV files</button><input type="file" id="pastFiles" accept=".csv,text/csv" multiple class="hidden" aria-label="1-year price CSV files"></div>
-          <p class="hint" style="margin-top:8px">CSV is only needed if loading fails: one file for each stock, named like <code>RELIANCE.csv</code>, with Date, Open, High, Low, Close.</p>
+          <div class="row"><button class="primary" id="btnLoadPast">Load 1-year data</button><button id="btnPastCsv">Upload CSV files</button><button id="btnPractice">Use practice data</button><input type="file" id="pastFiles" accept=".csv,text/csv" multiple class="hidden" aria-label="1-year price CSV files"></div>
+          <p class="hint" style="margin-top:8px">CSV is only needed if loading fails: one file for each stock, named like <code>RELIANCE.csv</code>, with Date, Open, High, Low, Close. Practice data is a backup: the past prices in it are made up, and teams see that on the chart.</p>
           <div class="f3">
             <div><label for="daySeconds">One past day plays in</label><select id="daySeconds"><option value="30">30 seconds</option><option value="60">1 minute</option><option value="120">2 minutes</option><option value="180">3 minutes</option></select></div>
             <div><label for="demandShare">Demand and supply %</label><input id="demandShare" type="number" min="0" max="50" step="5"></div>
@@ -540,7 +540,7 @@ tr:last-child td{border-bottom:0}
     $('modeLine').textContent = 'Mode: ' + modeText(c);
     var pst = S.past, names = { past: 'pmPast', sim: 'pmSim', frozen: 'pmFrozen' };
     Object.keys(names).forEach(function (k) { $(names[k]).classList.toggle('active', c.priceMode === k); });
-    $('pastStatus').innerHTML = pst.loading ? '<b>Loading… this can take a minute.</b>' : pst.days ? '<span class="pill on">LOADED</span> ' + pst.symbols.length + ' of 23, ' + pst.days + ' days (' + esc(pst.from) + ' to ' + esc(pst.to) + '), ' + esc(pst.source) + (pst.missing.length ? '<br><span class="neg">No data, moves randomly: ' + esc(pst.missing.join(', ')) + '</span>' : '') : '<span class="pill off">NOT LOADED</span>';
+    $('pastStatus').innerHTML = pst.loading ? '<b>Loading… this can take a minute.</b>' : pst.days ? '<span class="pill on">LOADED</span> ' + pst.symbols.length + ' of 23, ' + pst.days + ' days (' + esc(pst.from) + ' to ' + esc(pst.to) + '), ' + esc(pst.source) + (pst.practice.length ? '<br><span class="neg">Practice data, not real past prices: ' + (pst.practice.length === 23 ? 'all' : esc(pst.practice.join(', '))) + '</span>' : '') + (pst.missing.length ? '<br><span class="neg">No data, moves randomly: ' + esc(pst.missing.join(', ')) + '</span>' : '') : '<span class="pill off">NOT LOADED</span>';
     $('btnLoadPast').disabled = pst.loading;
     $('pastWarn').classList.toggle('hidden', !(c.priceMode === 'past' && pst.active !== 'past'));
     $('pastWarn').textContent = '1-year data is not loaded yet, so prices will move randomly until you load it.';
@@ -771,6 +771,10 @@ tr:last-child td{border-bottom:0}
   $('btnLoadPast').onclick = function () {
     this.disabled = true; toast('Loading 1-year data…', 'ok');
     api('/api/admin/load-past', { method: 'POST', body: {} }).then(function (j) { toast('Loaded ' + j.loaded + ' of 23.' + (j.failed.length ? ' Not loaded: ' + j.failed.join(', ') : ''), j.failed.length ? 'err' : 'ok'); }).catch(function (e) { toast(e.message, 'err'); }).then(refresh);
+  };
+  $('btnPractice').onclick = function () {
+    if (!confirm('Use practice data? The past prices in it are made up. Use it only if loading real data fails.')) return;
+    api('/api/admin/past-csv', { method: 'POST', body: { practice: true } }).then(function (j) { toast('Practice data is ready for ' + j.loaded + ' of 23.', 'ok'); }).catch(function (e) { toast(e.message, 'err'); }).then(refresh);
   };
   $('btnPastCsv').onclick = function () { $('pastFiles').click(); };
   $('pastFiles').onchange = function () {

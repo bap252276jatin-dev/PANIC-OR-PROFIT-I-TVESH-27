@@ -20,7 +20,7 @@ Run only one instance. The Beta saves under its own name in the database, so dat
 
 ## Before the event
 
-1. **Control > 1-year data**: press **Load 1-year data** once (market closed). If Yahoo Finance refuses, upload CSV files named like `RELIANCE.csv`.
+1. **Control > 1-year data**: press **Load 1-year data** once (market closed). If Yahoo Finance refuses, upload CSV files named like `RELIANCE.csv`, or press **Use practice data** (made-up past prices from `practice-data/`, marked as such on the charts).
 2. **Teams**: create teams with a Gmail and a game password. Download the login CSV when it appears, because passwords cannot be read later.
 3. **IPO**: prepare IPOs. Teams see nothing until you press Open.
 4. **News & prices**: set gold, silver and crude to that day's MCX price.

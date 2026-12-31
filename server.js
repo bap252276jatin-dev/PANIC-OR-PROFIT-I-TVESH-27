@@ -150,7 +150,7 @@ const NEWS_BANK = JSON.parse(fs.readFileSync(path.join(__dirname, 'news-bank.jso
 DB.newsBank = NEWS_BANK.map((n) => ({ ...n, shownAt: null }));
 const HAVE = new Set(STOCK_DATA.map((d) => d.s));
 /* One year of daily candles and company numbers, loaded once before the event and then kept with the game data. */
-let PAST = { loadedAt: null, source: '', candles: {}, info: {} };
+let PAST = { loadedAt: null, source: '', candles: {}, info: {}, practice: [] }; // practice: symbols whose prices are made up
 const player = createPlayer();
 const pick = (arr) => arr.filter((x) => HAVE.has(x));
 const baseOf = (k, d) => Number(process.env['BASE_' + k]) || d;
@@ -1170,7 +1170,7 @@ app.get('/api/stock/:symbol/details', (req, res) => {
   if (!detailsCache.has(key)) {
     const d = k === 1 ? past : past.map((c) => [c[0], ...c.slice(1, 5).map((x) => r2(x * k)), c[5]]), t = technicals(d), info = PAST.info[sym] || {};
     if (detailsCache.size > 60) detailsCache.clear();
-    detailsCache.set(key, { status: 'ok', symbol: sym, source: PAST.source, asOf: PAST.loadedAt, candles: { d }, technicals: t && t.technicals, series: t && t.series, fundamentals: info.fundamentals || null, profile: info.profile || null });
+    detailsCache.set(key, { status: 'ok', symbol: sym, source: PAST.source, practice: PAST.practice.includes(sym), asOf: PAST.loadedAt, candles: { d }, technicals: t && t.technicals, series: t && t.series, fundamentals: info.fundamentals || null, profile: info.profile || null });
   }
   res.json(detailsCache.get(key));
 });
@@ -1340,7 +1340,7 @@ app.post('/api/admin/login', (req, res) => {
 /* ------------------------------ 1-year data ------------------------------ */
 const provider = yahooProvider();
 let loadingPast = false;
-const pastStatus = () => ({ loadedAt: PAST.loadedAt, source: PAST.source, loading: loadingPast, ...player.summary(), missing: INSTR.filter((i) => tradable(i) && !i.ipo && !player.has(i.sym)).map((i) => i.sym), active: activeMode() });
+const pastStatus = () => ({ loadedAt: PAST.loadedAt, source: PAST.source, loading: loadingPast, practice: PAST.practice, ...player.summary(), missing: INSTR.filter((i) => tradable(i) && !i.ipo && !player.has(i.sym)).map((i) => i.sym), active: activeMode() });
 const gameStarted = () => DB.tradeSeq > 0 || DB.ipos.some((i) => i.status === 'LISTED') || Object.values(DB.users).some((u) => Object.keys(u.positions).length);
 
 /* Uses new data. Starting prices change only while no team has traded. */
@@ -1381,7 +1381,7 @@ app.post('/api/admin/load-past', adminAuth, async (req, res) => {
     await Promise.all([0, 1, 2].map(async () => { while (n < jobs.length) { const i = n++; try { await jobs[i](); } catch { failed.push(names[i]); } } }));
     if (DB.config.open) return res.status(400).json({ error: 'The market was opened while loading. Close it and load again.' });
     // Keep earlier data for anything that did not come this time.
-    if (!Object.keys(candles).length || !await usePast({ loadedAt: Date.now(), source: 'Yahoo Finance', candles: { ...PAST.candles, ...candles }, info: { ...PAST.info, ...info } })) {
+    if (!Object.keys(candles).length || !await usePast({ loadedAt: Date.now(), source: 'Yahoo Finance', candles: { ...PAST.candles, ...candles }, info: { ...PAST.info, ...info }, practice: PAST.practice.filter((s) => !candles[s]) })) {
       return res.status(502).json({ error: 'Yahoo Finance did not give any data. Try again later, or upload CSV files.' });
     }
     audit('DATA', '1-year data loaded for ' + Object.keys(candles).length + ' of ' + names.length);
@@ -1394,14 +1394,18 @@ app.post('/api/admin/past-csv', adminAuth, async (req, res) => {
   const files = Array.isArray(req.body?.files) ? req.body.files.slice(0, 30) : [], candles = {}, problems = [];
   if (DB.config.open) return res.status(400).json({ error: 'Close the market first.' });
   const known = STOCK_DATA.concat(COMMODITY_DATA).map((d) => d.s);
+  const practice = [];
+  if (req.body?.practice === true) for (const s of known) files.push({ name: s + '.csv', text: fs.readFileSync(path.join(__dirname, 'practice-data', s + '-PRACTICE.csv'), 'utf8') });
   for (const f of files) {
     const name = String(f.name || '').slice(0, 100), sym = name.toUpperCase().split(/[^A-Z0-9]+/).find((x) => known.includes(x));
     if (!sym) { problems.push(name + ': the file name must contain the symbol, for example RELIANCE.csv'); continue; }
     const r = parseCsv(f.text);
-    if (r.err) problems.push(name + ': ' + r.err); else candles[sym] = r.rows;
+    if (r.err) { problems.push(name + ': ' + r.err); continue; }
+    candles[sym] = r.rows;
+    if (/^[^\r\n]*PRACTICE DATA/i.test(String(f.text))) practice.push(sym);
   }
   try {
-    if (!Object.keys(candles).length || !await usePast({ loadedAt: Date.now(), source: 'Uploaded files', candles: { ...PAST.candles, ...candles }, info: PAST.info })) return res.status(400).json({ error: problems[0] || 'No usable file.' });
+    if (!Object.keys(candles).length || !await usePast({ loadedAt: Date.now(), source: practice.length === 23 ? 'Practice data' : 'Uploaded files', candles: { ...PAST.candles, ...candles }, info: PAST.info, practice: PAST.practice.filter((s) => !candles[s]).concat(practice) })) return res.status(400).json({ error: problems[0] || 'No usable file.' });
     audit('DATA', 'CSV data loaded for ' + Object.keys(candles).join(', '));
     res.json({ ok: true, loaded: Object.keys(candles).length, problems });
   } catch { res.status(500).json({ error: 'The data could not be saved. Try again.' }); }
@@ -1994,7 +1998,7 @@ async function loadState() {
   const stored = pgstore.enabled ? await pgstore.load() : null;
   const bundled = path.join(__dirname, 'past-year.json');
   const past = await loadPart('past') || (fs.existsSync(bundled) ? JSON.parse(fs.readFileSync(bundled, 'utf8')) : null);
-  if (past && past.candles) { PAST = { loadedAt: null, source: '', info: {}, ...past }; player.load(PAST.candles); buildMarket(); }
+  if (past && past.candles) { PAST = { loadedAt: null, source: '', info: {}, practice: [], ...past }; player.load(PAST.candles); buildMarket(); }
   const state = stored ?? (fs.existsSync(DATA_FILE) ? fs.readFileSync(DATA_FILE, 'utf8') : null);
   if (state !== null) {
     restoreBackup(JSON.parse(state));

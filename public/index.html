@@ -582,6 +582,7 @@ function drawChart(){
   const live=liveRange(),cd=eq&&!live?getCandles():null;
   let tool="";
   tool=`<div class="tool"><div class="seg" id="rngs">${[["LIVE1","1 min"],["LIVE5","5 min"],["ALL","Full game"]].concat(eq?[["1M","1 month"],["6M","6 months"],["1Y","1 year"]]:[]).map(r=>`<button data-r="${r[0]}" class="${r[0]===rng?"on":""}">${r[1]}</button>`).join("")}</div><div class="seg" id="cts"><button data-c="candle" class="${ctype==="candle"?"on":""}">Candles</button><button data-c="line" class="${ctype==="line"?"on":""}">Line</button></div>${!live&&rng!=="1D"?`<label><input type="checkbox" data-o="sma20" ${ov.sma20?"checked":""}> SMA 20</label><label><input type="checkbox" data-o="sma50" ${ov.sma50?"checked":""}> SMA 50</label><label><input type="checkbox" data-o="bb" ${ov.bb?"checked":""}> Bollinger</label><div class="seg" id="subs">${[["vol","Volume"],["rsi","RSI"],["macd","MACD"]].map(x=>`<button data-u="${x[0]}" class="${x[0]===sub?"on":""}">${x[1]}</button>`).join("")}</div>`:""}</div>`;
+  if(!live&&DET[sel]&&DET[sel].practice)tool+=`<div class="mu" style="font-size:12px;color:var(--amb);margin:-4px 0 6px">Practice data: these are not real past prices.</div>`;
   box.innerHTML=tool+'<div id="legend"></div><div id="chart"></div>';
   const el=$("chart"),W=Math.max(300,el.clientWidth),H=Math.max(220,Math.min(460,$("cscroll").clientHeight-el.offsetTop+$("cscroll").offsetTop-6));el.style.height=H+"px";
   let data;
@@ -646,6 +647,7 @@ function renderTab(){
   else if(tabC==="tech")h=d&&d.status==="ok"&&d.technicals?techPanel(d.technicals,i):loadMsg(d,"Technical analysis");
   else if(tabC==="fund")h=d&&d.status==="ok"&&d.fundamentals?fundPanel(d.fundamentals,d.profile,i):loadMsg(d,"Fundamentals");
   else if(tabC==="depth")h=depthPanel(i);
+  if(d&&d.practice&&(tabC==="overview"||tabC==="tech"))h=`<div class="mu" style="font-size:12px;color:var(--amb);margin-bottom:8px">Past numbers here come from practice data, not real prices.</div>`+h;
   $("ctab").innerHTML=h;
 }
 function overview(i,d){

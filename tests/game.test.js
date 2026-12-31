@@ -390,3 +390,17 @@ test('the full engine: load once, move, 80:20 with demand, news on top, restart 
   await g.admin('resetTrading');
   assert.equal((await g.quote('TCS')).ltp, before.ltp); assert.equal((await g.quote('GOLD')).ltp, 130000, 'organiser commodity price stays');
 });
+
+test('practice data works as a backup, is marked as not real, and real files replace it', { timeout: 30000 }, async (t) => {
+  const g = await startGame(t), before = (await g.state()).instruments.map((i) => i.price);
+  assert.equal((await g.call('/api/admin/past-csv', { practice: true })).status, 401);
+  assert.equal((await g.call('/api/admin/past-csv', { practice: true }, g.key)).body.loaded, 23);
+  let st = await g.state();
+  assert.deepEqual([st.past.active, st.past.practice.length, st.past.missing.length, st.past.source], ['past', 23, 0, 'Practice data']);
+  assert.deepEqual(st.instruments.map((i) => i.price), before, 'same starting prices');
+  assert.equal((await g.call('/api/stock/TCS/details')).body.practice, true);
+  const csv = 'Date,Open,High,Low,Close\n' + year(500, 0).map((c) => [new Date(c[0]).toISOString().slice(0, 10), ...c.slice(1, 5)].join(',')).join('\n');
+  await g.call('/api/admin/past-csv', { files: [{ name: 'TCS.csv', text: csv }] }, g.key);
+  st = await g.state(); assert.equal(st.past.practice.length, 22); assert.equal((await g.call('/api/stock/TCS/details')).body.practice, false);
+  await g.stop('SIGKILL'); await g.start(); assert.equal((await g.state()).past.practice.length, 22);
+});
