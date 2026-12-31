@@ -1,0 +1,870 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Control Room | Panic or Profit</title>
+<link rel="icon" type="image/png" href="/icon-192.png">
+<style>
+:root{
+  --bg:#0b0f14;--panel:#121923;--panel2:#18212e;--line:#243044;--text:#e6edf5;--muted:#8a9bb2;
+  --green:#22c55e;--red:#ef4444;--blue:#3b82f6;--amber:#f59e0b;--violet:#8b5cf6;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;font-size:14px}
+button,input,select,textarea{font:inherit;color:inherit}
+input,select,textarea{background:#0e141d;border:1px solid var(--line);border-radius:8px;padding:9px 10px;width:100%;outline:none}
+input:focus,select:focus,textarea:focus{border-color:var(--blue)}
+textarea{min-height:110px;resize:vertical}
+label{display:block;font-size:12px;color:var(--muted);margin:10px 0 4px}
+button{border:0;border-radius:8px;padding:9px 14px;font-weight:600;cursor:pointer;background:var(--panel2);border:1px solid var(--line)}
+button:hover{border-color:var(--blue)}
+button.primary{background:var(--blue);border-color:var(--blue);color:#fff}
+button.good{background:var(--green);border-color:var(--green);color:#04210f}
+button.bad{background:var(--red);border-color:var(--red);color:#fff}
+button.warn{background:var(--amber);border-color:var(--amber);color:#2a1a00}
+button.sm{padding:5px 9px;font-size:12px}
+a.btn{display:inline-block;text-decoration:none;border-radius:8px;padding:9px 14px;font-weight:600;background:var(--panel2);border:1px solid var(--line);color:var(--text)}
+a.btn:hover{border-color:var(--blue)}
+.wrap{max-width:1100px;margin:0 auto;padding:12px 12px 80px}
+header.top{display:flex;align-items:center;gap:10px;justify-content:space-between;padding:6px 12px;background:var(--panel);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:20}
+header.top h1{font-size:16px;margin:0}
+header.top small{color:var(--muted)}
+.pill{display:inline-block;padding:3px 9px;border-radius:999px;font-size:11px;font-weight:700;letter-spacing:.3px}
+.pill.on{background:rgba(34,197,94,.15);color:var(--green)}
+.pill.off{background:rgba(239,68,68,.15);color:var(--red)}
+.pill.info{background:rgba(59,130,246,.15);color:var(--blue)}
+.pill.amber{background:rgba(245,158,11,.15);color:var(--amber)}
+nav.tabs{display:flex;gap:6px;overflow-x:auto;padding:10px 12px;background:var(--bg);position:sticky;top:57px;z-index:19;border-bottom:1px solid var(--line)}
+nav.tabs button{white-space:nowrap}
+nav.tabs button.active{background:var(--blue);border-color:var(--blue);color:#fff}
+.grid{display:grid;gap:12px}
+.g2{grid-template-columns:repeat(auto-fit,minmax(300px,1fr))}
+.g4{grid-template-columns:repeat(auto-fit,minmax(140px,1fr))}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px}
+.card h2{font-size:14px;margin:0 0 4px}
+.card p.hint{margin:0 0 8px;color:var(--muted);font-size:12px;line-height:1.45}
+.stat{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px}
+.stat .k{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.5px}
+.stat .v{font-size:20px;font-weight:700;margin-top:4px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.row>*{flex:0 0 auto}
+.row .grow{flex:1 1 140px}
+.tabpane{display:none;margin-top:12px}
+.tabpane.active{display:block}
+.tablewrap{overflow-x:auto;border:1px solid var(--line);border-radius:10px}
+table{border-collapse:collapse;width:100%;min-width:720px}
+th,td{padding:8px 10px;text-align:left;border-bottom:1px solid var(--line);white-space:nowrap}
+th{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.4px;background:var(--panel2)}
+tr:last-child td{border-bottom:0}
+.pos{color:var(--green)}.neg{color:var(--red)}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.chip{background:var(--panel2);border:1px solid var(--line);border-radius:999px;padding:4px 10px;font-size:12px;display:flex;gap:6px;align-items:center}
+.chip b{cursor:pointer;color:var(--red)}
+.presets{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:8px;margin-top:8px}
+.presets button{text-align:left;line-height:1.35}
+.presets small{display:block;color:var(--muted);font-weight:500}
+.log{max-height:360px;overflow:auto;border:1px solid var(--line);border-radius:10px}
+.log div{padding:7px 10px;border-bottom:1px solid var(--line);font-size:12px;display:flex;gap:8px}
+.log div:last-child{border-bottom:0}
+.log .t{color:var(--muted);flex:0 0 70px}
+.log .ty{flex:0 0 78px;font-weight:700;color:var(--blue)}
+.log .ty.FLAG,.log .ty.LOGIN_FAIL{color:var(--red)}
+.warnbox{background:rgba(245,158,11,.1);border:1px solid rgba(245,158,11,.4);color:var(--amber);border-radius:10px;padding:10px 12px;font-size:12px;margin-top:10px;line-height:1.5}
+.okbox{background:rgba(34,197,94,.08);border:1px solid rgba(34,197,94,.35);border-radius:10px;padding:10px 12px;margin-top:10px}
+#toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#0e141d;border:1px solid var(--line);padding:10px 16px;border-radius:10px;z-index:100;max-width:90vw;display:none;box-shadow:0 8px 30px rgba(0,0,0,.5)}
+#toast.err{border-color:var(--red);color:#ffb4b4}
+#toast.ok{border-color:var(--green)}
+#loginView{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px}
+#loginView .card{width:100%;max-width:360px}
+.hidden{display:none!important}
+.sw{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)}
+.sw:last-child{border-bottom:0}
+.sw span small{display:block;color:var(--muted);font-size:12px}
+.seg{display:flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.seg button{border:0;border-radius:0;background:transparent}
+.seg button.active{background:var(--blue);color:#fff}
+#peopleBody td:last-child{white-space:normal;min-width:250px;line-height:2.1}
+.logobox{background:#fff;border-radius:10px;padding:6px 10px;display:inline-flex;align-items:center;gap:12px}.logobox img{display:block}
+.headbrand{display:flex;align-items:center;gap:14px}
+.f3{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px 12px}.f3 label{margin-top:4px}
+.secret{border:1px solid var(--violet);border-radius:10px;padding:10px 12px;margin-top:12px}
+.impact{display:grid;grid-template-columns:1fr 110px 40px;gap:8px;margin-top:8px}
+.newsrow{display:grid;grid-template-columns:1fr auto;gap:12px;padding:10px 0;border-bottom:1px solid var(--line);align-items:center}
+.newsrow small{color:var(--muted)}.newsrow.done{opacity:.55}
+.move{display:inline-flex;gap:6px;align-items:center;margin:6px 10px 0 0;font-size:12.5px}.move input{width:74px;padding:4px 6px}
+.ipobox{border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:12px;background:var(--panel2)}
+.ipobox h3{margin:0;font-size:16px}
+</style>
+</head>
+<body>
+
+<div id="loginView">
+  <div class="card">
+    <div class="logobox" style="margin-bottom:14px"><img src="/udyamita-logo.jpg" alt="Udyamita" height="64"></div>
+    <h2 style="font-size:18px">Panic or Profit Control Room</h2>
+    <p class="hint">Organizers only. Enter the admin password to continue.</p>
+    <label for="pw">Admin password</label>
+    <input id="pw" type="password" autocomplete="current-password" placeholder="Password">
+    <div style="margin-top:12px"><button class="primary" id="loginBtn" style="width:100%">Sign in</button></div>
+    <div id="loginErr" class="neg" style="margin-top:10px;font-size:12px"></div>
+  </div>
+</div>
+
+<div id="app" class="hidden">
+  <header class="top">
+    <div class="headbrand">
+      <span class="logobox"><img src="/udyamita-logo.jpg" alt="Udyamita" height="32"></span>
+      <div><h1>Panic or Profit · Control Room <span id="mktPill" class="pill off">MARKET PAUSED</span></h1>
+      <small>Udyamita, SGND Khalsa College &nbsp;|&nbsp; <span id="modeLine"></span></small></div>
+    </div>
+    <div class="row">
+      <a class="btn sm" href="/live-screen" target="_blank" rel="noopener">Open Stage Screen</a>
+      <button class="sm" id="logoutBtn">Sign out</button>
+    </div>
+  </header>
+
+  <nav class="tabs" id="tabs">
+    <button data-tab="control" class="active">Control</button>
+    <button data-tab="people">Teams</button>
+    <button data-tab="wallet">Wallet</button>
+    <button data-tab="ipo">IPO</button>
+    <button data-tab="news">News &amp; prices</button>
+    <button data-tab="events">Rounds &amp; bonuses</button>
+    <button data-tab="data">Data &amp; Backup</button>
+  </nav>
+
+  <div class="wrap">
+
+    <!-- ===================== CONTROL ===================== -->
+    <section class="tabpane active" id="tab-control">
+      <div class="grid g4">
+        <div class="stat"><div class="k">Teams</div><div class="v" id="stUsers">0</div></div>
+        <div class="stat"><div class="k">Online now</div><div class="v" id="stOnline">0</div></div>
+        <div class="stat"><div class="k">Trades executed</div><div class="v" id="stTrades">0</div></div>
+        <div class="stat"><div class="k">Udyamita Platform Fee collected</div><div class="v" id="stFee">0</div></div>
+      </div>
+
+      <div class="grid g2" style="margin-top:12px">
+        <div class="card">
+          <h2>Market</h2>
+          <p class="hint">The Open Market and Pause Market buttons control whether teams can trade.</p>
+          <div class="row">
+            <button class="good" id="btnOpen">Open Market</button>
+            <button class="warn" id="btnPause">Pause Market</button>
+          </div>
+          <label for="volMult">Volatility multiplier (0.2 – 5, default 1)</label>
+          <div class="row">
+            <input id="volMult" type="number" step="0.1" min="0.2" max="5" class="grow" value="1">
+            <button id="btnVol">Apply</button>
+          </div>
+          <div class="sw"><span>Live market sync<small id="liveSyncStatus">Off</small><small id="liveRelayStatus"></small><small id="extraStatus"></small></span><button id="btnLiveSync" class="sm" aria-label="Live NSE Market Sync" aria-pressed="false">OFF</button></div>
+          <p class="hint">Market quotes refresh every 15 seconds, Monday to Friday, 9:15 AM to 3:30 PM IST. Keep this page open for the browser relay. Quotes may be delayed. Turn sync on <b>before</b> you open the market, so teams never trade on yesterday's prices. News and your own price moves still work while sync is on. IPO shares have no real exchange price, so they move by themselves.</p>
+          <label>Manual price mode</label>
+          <div class="seg"><button id="pmFrozen">FROZEN (saved prices)</button><button id="pmSim">SIMULATED (random moves)</button></div>
+          <p class="hint" style="margin-top:6px">Frozen: prices stay still until news or you move them. Simulated: prices move randomly while the market is open. Neither mode is a live market feed.</p>
+          <label for="allocationLimit">Most a team can put in one stock or commodity</label>
+          <div class="row"><select id="allocationLimit" class="grow"><option value="0.3">30% of team net worth</option><option value="0.4">40% of team net worth</option></select><button id="saveAllocation">Save limit</button></div>
+          <p class="hint">A 20% move pauses that stock for 5 minutes. Intraday trades use 2× leverage.</p>
+        </div>
+
+        <div class="card">
+          <h2>Charges on every buy and sell</h2>
+          <p class="hint">Percent of the trade value. New rates apply to the next trades only.</p>
+          <div class="f3">
+            <div><label for="feBrokerage">Brokerage %</label><input id="feBrokerage" type="number" step="0.01" min="0" max="5"></div>
+            <div><label for="feTax">Tax %</label><input id="feTax" type="number" step="0.01" min="0" max="5"></div>
+            <div><label for="fePlatform">Udyamita Platform Fee %</label><input id="fePlatform" type="number" step="0.01" min="0" max="5"></div>
+            <div><label for="feSlippage">Slippage %</label><input id="feSlippage" type="number" step="0.01" min="0" max="5"></div>
+          </div>
+          <div class="row" style="margin-top:10px"><button class="primary" id="btnFees">Save charges</button><span class="hint" id="feeNote" style="margin:0"></span></div>
+          <p class="hint" id="feeTotals" style="margin-top:10px"></p>
+        </div>
+
+        <div class="card">
+          <h2>Intraday square-off</h2>
+          <p class="hint">All intraday positions close by themselves at this time (IST, 24-hour). Pending intraday orders are cancelled.</p>
+          <div class="sw"><span>Auto square-off<small>Runs once per day at the time below</small></span><button id="btnAutoSq" class="sm">ON</button></div>
+          <label for="sqTime">Square-off time (IST, HH:MM)</label>
+          <div class="row">
+            <input id="sqTime" type="time" class="grow" value="15:15">
+            <button id="btnSqTime">Save</button>
+          </div>
+          <div style="margin-top:10px"><button class="warn" id="btnSqNow">Close all intraday positions now</button></div>
+        </div>
+
+        <div class="card">
+          <h2>Live projector</h2>
+          <p class="hint">Freeze the public standings near the end for blind trading. Trades continue. Reveal the final standings when ready.</p>
+          <button id="stageFreeze" class="warn" aria-pressed="false">Freeze leaderboard</button>
+        </div>
+
+        <div class="card">
+          <h2>Announcement banner</h2>
+          <p class="hint">Shown as a banner on the team website and the projector. Leave empty to clear.</p>
+          <input id="annText" maxlength="200" placeholder="e.g. Round 2 starts in 5 minutes!">
+          <div style="margin-top:10px" class="row"><button class="primary" id="btnAnn">Publish</button><button id="btnAnnClear">Clear</button></div>
+        </div>
+
+        <div class="card">
+          <h2>Danger zone</h2>
+          <p class="hint">Reset trading clears all positions, orders, trades, shown news, wallet entries and polls, and gives every team ₹10,00,000 again. Teams, passwords and your prepared IPOs stay, so use it after a rehearsal. Full wipe deletes the teams too. Download a backup first.</p>
+          <div class="row">
+            <button class="bad" id="btnReset">Reset trading</button>
+            <button class="bad" id="btnWipe">Full wipe</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================== TEAMS ===================== -->
+    <section class="tabpane" id="tab-people">
+      <div class="grid g2">
+        <div class="card">
+          <h2>Create a team</h2>
+          <p class="hint">One login for each team. Give a game password, never the team's real Gmail password.</p>
+          <label for="newName">Team name</label><input id="newName" maxlength="40" autocomplete="off">
+          <label for="newMail">Gmail</label><input id="newMail" type="email" maxlength="120" autocomplete="off">
+          <label for="newPass">Game password (leave blank to make one)</label><input id="newPass" maxlength="100" autocomplete="off">
+          <div style="margin-top:10px"><button class="primary" id="btnCreate">Create team</button></div>
+        </div>
+        <div class="card">
+          <h2>Create many teams</h2>
+          <p class="hint">One team on each line: <code>Team name, Gmail, password</code>. The password is optional.</p>
+          <textarea id="bulkText" placeholder="Bull Squad, bullsquad@gmail.com, bull@123&#10;Bear Gang, beargang@gmail.com"></textarea>
+          <div style="margin-top:8px"><button class="primary" id="btnBulk">Create all</button></div>
+        </div>
+      </div>
+      <div id="createdBox"></div>
+      <div class="card" style="margin-top:12px">
+        <div class="row" style="justify-content:space-between">
+          <div><h2>Teams <span id="peopleCount" class="pill info">0</span></h2>
+          <p class="hint" style="margin:0;max-width:640px">Passwords are stored in a scrambled form, so nobody can read them later. If a team forgets, use New password. Banned teams cannot trade and leave the leaderboard. Disabled teams cannot log in.</p></div>
+          <div class="row">
+            <input id="search" placeholder="Search team or Gmail" style="width:220px">
+            <a class="btn" id="lnkCreds" href="#">Teams CSV</a>
+          </div>
+        </div>
+        <div class="tablewrap" style="margin-top:10px">
+          <table>
+            <thead><tr><th>Team</th><th>Gmail</th><th>Cash</th><th>Net worth</th><th>P&amp;L</th><th>Status</th><th>Actions</th></tr></thead>
+            <tbody id="peopleBody"></tbody>
+          </table>
+        </div>
+        <div class="sw" style="margin-top:10px"><span>One login at a time<small>A new login signs out the team's earlier device. Turn off if members want to use several laptops together.</small></span><button id="btnSingle" class="sm">ON</button></div>
+        <div id="ipWarn"></div>
+      </div>
+      <div class="card" style="margin-top:12px">
+        <h2>Send a message</h2>
+        <p class="hint">Teams see it in their notification bell.</p>
+        <div class="row"><select id="bcTo" style="width:220px"></select><input id="bcText" class="grow" maxlength="200" placeholder="Message"><label style="margin:0"><input id="bcBanner" type="checkbox" style="width:auto"> Also as banner</label><button class="primary" id="btnBroadcast">Send</button></div>
+      </div>
+    </section>
+
+    <!-- ===================== WALLET ===================== -->
+    <section class="tabpane" id="tab-wallet">
+      <div class="card">
+        <h2>Change a wallet</h2>
+        <p class="hint">The team is told at once, with your reason. Cash can never go below zero.</p>
+        <div class="f3">
+          <div><label for="waTeam">Team</label><select id="waTeam"></select></div>
+          <div><label for="waMode">What to do</label><select id="waMode"><option value="add">Add money</option><option value="deduct">Deduct money</option><option value="set">Set cash to</option></select></div>
+          <div><label for="waAmt">Amount ₹</label><input id="waAmt" type="number" min="0" step="1"></div>
+          <div><label for="waWhy">Reason</label><input id="waWhy" maxlength="80" placeholder="Quiz bonus"></div>
+        </div>
+        <div class="row" style="margin-top:10px"><button class="primary" id="btnWallet">Save</button><label style="margin:0"><input id="waRank" type="checkbox" checked style="width:auto"> Count it in the ranking</label></div>
+      </div>
+      <div class="card" style="margin-top:12px">
+        <h2>All team wallets</h2>
+        <div class="tablewrap"><table><thead><tr><th>Team</th><th>Cash</th><th>In IPO</th><th>Net worth</th><th>Bonus / penalty</th><th>Charges paid</th><th>Actions</th></tr></thead><tbody id="walletBody"></tbody></table></div>
+      </div>
+      <div class="card" style="margin-top:12px">
+        <div class="row" style="justify-content:space-between"><h2>Wallet record</h2><a class="btn sm" id="lnkWa" href="#">Download CSV</a></div>
+        <div class="tablewrap"><table><thead><tr><th>Time</th><th>Team</th><th>Amount</th><th>Reason</th><th>By</th><th>Cash after</th></tr></thead><tbody id="walletLog"></tbody></table></div>
+      </div>
+    </section>
+
+    <!-- ===================== IPO ===================== -->
+    <section class="tabpane" id="tab-ipo">
+      <div class="card">
+        <h2 id="ipoFormTitle">Prepare an IPO</h2>
+        <p class="hint">Teams see nothing until you press Open.</p>
+        <div class="f3">
+          <div><label for="ipName">Company name</label><input id="ipName" maxlength="40"></div>
+          <div><label for="ipSym">Symbol</label><input id="ipSym" maxlength="12" placeholder="e.g. ZOMATAO"></div>
+          <div><label for="ipLow">Lowest price ₹</label><input id="ipLow" type="number" step="0.01" min="0"></div>
+          <div><label for="ipHigh">Highest price ₹</label><input id="ipHigh" type="number" step="0.01" min="0"></div>
+          <div><label for="ipLot">Shares in one lot</label><input id="ipLot" type="number" step="1" min="1"></div>
+          <div><label for="ipMax">Maximum lots for one team</label><input id="ipMax" type="number" step="1" min="1"></div>
+          <div><label for="ipTotal">Total lots available</label><input id="ipTotal" type="number" step="1" min="1"></div>
+          <div><label for="ipGmp">GMP ₹ (optional)</label><input id="ipGmp" type="number" step="0.01"></div>
+        </div>
+        <label for="ipAbout">About the company (optional)</label><input id="ipAbout" maxlength="300">
+        <div class="secret"><b>Secret until the right time</b>
+          <div class="f3">
+            <div><label for="ipCut">Cut-off price ₹ (shown after allotment)</label><input id="ipCut" type="number" step="0.01" min="0"></div>
+            <div><label for="ipList">Listing price ₹ (shown on listing)</label><input id="ipList" type="number" step="0.01" min="0"></div>
+          </div>
+        </div>
+        <p class="hint" id="ipoMath" style="margin-top:10px"></p>
+        <div class="row"><button class="primary" id="btnIpo">Save IPO</button><button id="btnIpoCancelEdit" class="hidden">Stop editing</button></div>
+      </div>
+      <div class="card" style="margin-top:12px"><h2>IPOs</h2><div id="ipoList"></div></div>
+    </section>
+
+    <!-- ===================== NEWS & PRICES ===================== -->
+    <section class="tabpane" id="tab-news">
+      <div class="grid g2">
+        <div class="card">
+          <h2>Write your own news</h2>
+          <label for="newsHead">Headline</label><input id="newsHead" maxlength="160">
+          <label>Price moves (% up or down, up to 25)</label>
+          <div id="newsImpacts"></div>
+          <button class="sm" id="btnAddImpact" style="margin-top:8px">Add another sector or stock</button>
+          <div class="row" style="margin-top:12px"><button class="primary" id="btnNews">Show now</button><button id="btnSaveNews">Save in the list</button></div>
+        </div>
+        <div class="card">
+          <h2>Move a price by hand</h2>
+          <p class="hint">Works on one stock, a commodity, a sector or all stocks. No news is shown. Works with live sync on too.</p>
+          <label for="mvTarget">Stock, commodity or sector</label><select id="mvTarget"></select>
+          <div class="f3">
+            <div><label for="mvPct">Move by %</label><div class="row"><input id="mvPct" type="number" step="0.5" min="-25" max="25" class="grow"><button class="primary" id="btnMove">Move</button></div></div>
+            <div><label for="mvPrice">Or set exact price ₹</label><div class="row"><input id="mvPrice" type="number" step="0.01" class="grow"><button id="btnSetPrice">Set</button></div></div>
+          </div>
+          <div class="row" style="margin-top:10px"><button class="sm" id="btnResetMoves">Put all stocks back on real market price</button></div>
+          <p class="hint" style="margin-top:10px">Before the event, set gold, silver and crude to that day's MCX price here. With live sync on they then follow the world price in rupees.</p>
+        </div>
+      </div>
+      <div class="card" style="margin-top:12px">
+        <div class="row" style="justify-content:space-between"><h2>News list</h2><div class="row"><label style="margin:0"><input id="stageBreaking" type="checkbox" checked style="width:auto"> Full screen on the projector for 5 seconds</label></div></div>
+        <p class="hint">Press Show and every team sees the headline while the prices move. You can change the % first. Dates are when the real event happened.</p>
+        <div id="newsBank"></div>
+      </div>
+      <div class="card" style="margin-top:12px">
+        <h2>All prices now</h2>
+        <div class="tablewrap"><table><thead><tr><th>Stock</th><th>Sector</th><th>NSE / MCX</th><th>BSE</th><th>Change</th><th>Moved by you</th></tr></thead><tbody id="priceBody"></tbody></table></div>
+      </div>
+      <div class="card" style="margin-top:12px"><h2>News already shown</h2><div class="tablewrap"><table style="min-width:520px"><thead><tr><th>Time</th><th>Headline</th><th>Price moves</th></tr></thead><tbody id="newsBody"></tbody></table></div></div>
+    </section>
+
+    <section class="tabpane" id="tab-events">
+      <div class="grid g2">
+        <div class="card">
+          <h2>Rounds &amp; sector challenge</h2>
+          <p class="hint">Each round gets its own leaderboard based on P&amp;L since the round started. Exits bypass round restrictions but pause during a stock circuit.</p>
+          <div id="modeNow" class="okbox" style="margin-top:0"></div>
+          <label for="roundSel">Round</label>
+          <select id="roundSel">
+            <option value="all">Open arena (all instruments)</option>
+            <option value="R1">Round 1 · Delivery only</option>
+            <option value="R2">Round 2 · Intraday only</option>
+          </select>
+          <label for="sectorSel">Sector challenge (optional)</label>
+          <select id="sectorSel"><option value="">None (no sector restriction)</option></select>
+          <label for="roundMin">Countdown timer in minutes (0 = no timer)</label>
+          <input id="roundMin" type="number" min="0" max="600" value="0">
+          <div class="row" style="margin-top:10px">
+            <button class="primary" id="btnRound">Start / apply</button>
+            <button id="btnRoundAll">Back to open arena</button>
+          </div>
+          <p class="hint" style="margin-top:8px">When the timer ends the market closes automatically and all intraday positions are closed. Press “Open Market” in the Control tab to start the round clock’s trading.</p>
+        </div>
+
+        <div class="card">
+          <h2>Bonus codes</h2>
+          <p class="hint">“First to type the code wins” style bonuses. Set max redemptions to limit how many teams can claim it (0 = unlimited, once for each team).</p>
+          <div class="row">
+            <input id="bcCode" class="grow" placeholder="CODE" maxlength="20">
+            <input id="bcAmt" class="grow" type="number" placeholder="Amount (₹)">
+            <input id="bcMax" class="grow" type="number" placeholder="Max uses" value="1">
+          </div>
+          <div style="margin-top:10px"><button class="primary" id="btnBc">Create bonus code</button></div>
+          <div class="chips" id="bcChips"></div>
+        </div>
+
+        <div class="card">
+          <h2>Prediction poll</h2>
+          <p class="hint">Quick question, e.g. “Will Nifty close higher or lower?”. Correct voters get the bonus cash (counts as profit).</p>
+          <div id="pollStatus"></div>
+          <label for="pollQ">Question</label>
+          <input id="pollQ" maxlength="200" placeholder="Will Nifty end this round above its starting level?">
+          <div class="row">
+            <div class="grow"><label for="pollOpts">Options (comma separated)</label><input id="pollOpts" value="UP, DOWN"></div>
+            <div class="grow"><label for="pollBonus">Bonus (₹)</label><input id="pollBonus" type="number" value="25000"></div>
+          </div>
+          <div style="margin-top:10px"><button class="primary" id="btnPoll">Open poll</button></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================== DATA ===================== -->
+    <section class="tabpane" id="tab-data">
+      <div class="grid g2">
+        <div class="card">
+          <h2>Exports (CSV)</h2>
+          <p class="hint">Opens in Excel or Google Sheets.</p>
+          <div class="row">
+            <a class="btn" id="lnkLb" href="#">Final leaderboard</a>
+            <a class="btn" id="lnkTr" href="#">All trades</a>
+            <a class="btn" id="lnkCr" href="#">Teams</a>
+          </div>
+        </div>
+        <div class="card">
+          <h2>Backup &amp; restore</h2>
+          <p class="hint">With DATABASE_URL set, everything is saved in the database and stays safe on refresh and restart. After a restart the market is paused, so press Open Market again. <b>Still download a backup before the event and after every round.</b> After a restore every team logs in again.</p>
+          <div class="row">
+            <a class="btn" id="lnkBk" href="#">Download backup (JSON)</a>
+            <button id="btnRestore">Restore from backup file</button>
+            <input type="file" id="restoreFile" accept=".json,application/json" class="hidden">
+          </div>
+        </div>
+      </div>
+      <div class="card" style="margin-top:12px">
+        <h2>Activity &amp; anti-cheat log</h2>
+        <p class="hint">Logins, failed logins, admin actions and flags (such as 25+ orders in a minute). </p>
+        <div class="log" id="auditLog"></div>
+      </div>
+    </section>
+
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script src="/browser-relay.js"></script>
+<script>
+(function () {
+  'use strict';
+  var KEY = sessionStorage.getItem('pop_admin_key') || '';
+  var S = null;
+  var $ = function (id) { return document.getElementById(id); };
+  var toastTimer = null;
+  var relayBusy = false, relayMessage = '', relayEpoch = 0;
+
+  function esc(s) { return String(s === undefined || s === null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function inr(n) { var v = Number(n) || 0; return (v < 0 ? '-' : '') + '\u20B9' + Math.abs(v).toLocaleString('en-IN', { maximumFractionDigits: 0 }); }
+  function hhmm(t) { if (!t) return '-'; var d = new Date(t); return d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }); }
+  function toast(msg, kind) {
+    var el = $('toast'); el.textContent = msg; el.className = kind || ''; el.style.display = 'block';
+    clearTimeout(toastTimer); toastTimer = setTimeout(function () { el.style.display = 'none'; }, 3500);
+  }
+  function api(path, opt) {
+    opt = opt || {};
+    return fetch(path, {
+      method: opt.method || 'GET',
+      headers: { 'Content-Type': 'application/json', 'x-admin-key': KEY },
+      body: opt.body ? JSON.stringify(opt.body) : undefined
+    }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (j) {
+        if (!r.ok) {
+          if (r.status === 401 && path.indexOf('/api/admin/login') < 0) { signOut(); }
+          throw new Error(j.error || ('Request failed (' + r.status + ')'));
+        }
+        return j;
+      });
+    });
+  }
+  function act(body, okMsg) {
+    return api('/api/admin/action', { method: 'POST', body: body }).then(function (j) {
+      if (okMsg) toast(okMsg, 'ok');
+      refresh();
+      return j;
+    }).catch(function (e) { toast(e.message, 'err'); throw e; });
+  }
+  function quiet(p) { return p.catch(function () {}); }
+
+  /* ---------------- login ---------------- */
+  function showApp() { $('loginView').classList.add('hidden'); $('app').classList.remove('hidden'); setLinks(); refresh(); }
+  function signOut() { KEY = ''; S = null; relayEpoch++; relayMessage = ''; sessionStorage.removeItem('pop_admin_key'); $('app').classList.add('hidden'); $('loginView').classList.remove('hidden'); }
+  function doLogin() {
+    var pw = $('pw').value;
+    $('loginErr').textContent = '';
+    fetch('/api/admin/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: pw }) })
+      .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
+      .then(function (x) {
+        if (!x.ok) { $('loginErr').textContent = x.j.error || 'Login failed.'; return; }
+        KEY = pw; sessionStorage.setItem('pop_admin_key', KEY); $('pw').value = ''; showApp();
+      }).catch(function () { $('loginErr').textContent = 'Cannot reach the server.'; });
+  }
+  $('loginBtn').onclick = doLogin;
+  $('pw').addEventListener('keydown', function (e) { if (e.key === 'Enter') doLogin(); });
+  $('logoutBtn').onclick = signOut;
+
+  function setLinks() {
+    var k = encodeURIComponent(KEY);
+    $('lnkCreds').href = '/api/admin/export?type=teams&key=' + k;
+    $('lnkWa').href = '/api/admin/export?type=wallet&key=' + k;
+    $('lnkCr').href = '/api/admin/export?type=teams&key=' + k;
+    $('lnkLb').href = '/api/admin/export?type=leaderboard&key=' + k;
+    $('lnkTr').href = '/api/admin/export?type=trades&key=' + k;
+    $('lnkBk').href = '/api/admin/backup?key=' + k;
+  }
+
+  /* ---------------- tabs ---------------- */
+  $('tabs').addEventListener('click', function (e) {
+    var b = e.target.closest('button[data-tab]'); if (!b) return;
+    Array.prototype.forEach.call(document.querySelectorAll('#tabs button'), function (x) { x.classList.toggle('active', x === b); });
+    Array.prototype.forEach.call(document.querySelectorAll('.tabpane'), function (p) { p.classList.toggle('active', p.id === 'tab-' + b.dataset.tab); });
+  });
+
+  /* ---------------- refresh / render ---------------- */
+  function refresh() {
+    if (!KEY) return;
+    api('/api/admin/state').then(function (st) {
+      var wasEnabled = S && S.liveSync && S.liveSync.enabled;
+      S = st; render();
+      if (!wasEnabled && st.liveSync && st.liveSync.enabled) pollRelay();
+    }).catch(function () {});
+  }
+  setInterval(refresh, 3000);
+  async function pollRelay() {
+    if (relayBusy || !KEY || !S || !S.liveSync || !S.liveSync.enabled || S.liveSync.status === 'closed') return;
+    relayBusy = true;
+    var epoch = relayEpoch;
+    try {
+      var request = await api('/api/admin/live-quotes');
+      if (!request.enabled || request.status === 'closed' || epoch !== relayEpoch || !KEY) return;
+      var quotes = await window.PopBrowserRelay.fetchQuotes(request.symbols);
+      if (epoch !== relayEpoch || !KEY) return;
+      if (!quotes.length) throw new Error('No usable browser quotes');
+      var result = await api('/api/admin/live-quotes', { method: 'POST', body: { quotes: quotes, requestedSymbols: request.symbols, generation: request.generation } });
+      relayMessage = result.accepted ? '' : 'No newer browser quotes accepted';
+    } catch (error) {
+      if (epoch === relayEpoch) relayMessage = 'Browser relay unavailable';
+    } finally {
+      relayBusy = false;
+      if (epoch === relayEpoch && KEY) refresh();
+    }
+  }
+  setInterval(pollRelay, 15000);
+
+  function setIfIdle(el, v) { if (document.activeElement !== el) el.value = v; }
+
+  function modeText(c) {
+    var r = { all: 'Open arena (all instruments)', R1: 'Round 1 · Delivery only', R2: 'Round 2 · Intraday only' }[c.round] || c.round;
+    if (c.sector) r += ' + ' + c.sector + ' sector only';
+    return r;
+  }
+  function render() {
+    var c = S.config;
+    var pill = $('mktPill'); pill.textContent = c.open ? 'MARKET OPEN' : 'MARKET PAUSED'; pill.className = 'pill ' + (c.open ? 'on' : 'off');
+    $('modeLine').textContent = 'Mode: ' + modeText(c);
+    var live = S.liveSync || {};
+    $('btnLiveSync').textContent = live.enabled ? 'ON' : 'OFF';
+    $('btnLiveSync').setAttribute('aria-pressed', String(!!live.enabled));
+    $('btnLiveSync').classList.toggle('good', !!live.enabled);
+    var sourceNames = {nse:'NSE India',yahoo:'Yahoo Finance',google:'Google Finance','browser-tradingview':'Browser Live Relay (TradingView)','browser-yahoo':'Browser Live Relay (Yahoo)'};
+    var sources = (live.sources || []).map(function (source) { return sourceNames[source]; }).filter(Boolean).join(' / ');
+    var status = ({off:'Manual prices',closed:'Outside exchange hours',waiting:'Waiting for current quotes',unavailable:'No quote source connected; keeping the last prices'})[live.status];
+    $('liveSyncStatus').textContent = status || (sources ? 'Connected: ' + sources + (live.status === 'partial' ? ' (some quotes unavailable)' : '') : 'Waiting for current quotes');
+    $('liveRelayStatus').textContent = !live.enabled || live.status === 'closed' ? '' :
+      (live.lastSyncAt ? 'Last sync: ' + hhmm(live.lastSyncAt) + ' · Quotes may be delayed' : 'Browser relay waiting for quotes') + (relayMessage ? ' · ' + relayMessage : '');
+    $('stageFreeze').textContent = S.stageFrozenAt ? 'Reveal live leaderboard' : 'Freeze leaderboard';
+    $('stageFreeze').setAttribute('aria-pressed', String(!!S.stageFrozenAt));
+    $('pmFrozen').classList.toggle('active', (c.priceMode || 'frozen') === 'frozen'); $('pmSim').classList.toggle('active', c.priceMode === 'sim');
+    setIfIdle($('allocationLimit'), String(c.allocationLimit || 0.4));
+    $('stUsers').textContent = S.stats.users; $('stOnline').textContent = S.stats.online; $('stTrades').textContent = S.stats.trades; $('stFee').textContent = inr2(S.feeTotals.platform);
+    ['brokerage', 'tax', 'platform', 'slippage'].forEach(function (k) { var el = $('fe' + k[0].toUpperCase() + k.slice(1)); if (!el.dataset.dirty) setIfIdle(el, c.fees[k]); });
+    var rate = c.fees.brokerage + c.fees.tax + c.fees.platform + c.fees.slippage;
+    $('feeNote').textContent = 'Now: ' + inr2(rate * 1000) + ' on every ₹1,00,000 traded';
+    $('feeTotals').textContent = 'Collected so far: brokerage ' + inr2(S.feeTotals.brokerage) + ', tax ' + inr2(S.feeTotals.tax) + ', Udyamita Platform Fee ' + inr2(S.feeTotals.platform) + ', slippage ' + inr2(S.feeTotals.slippage);
+    var ex = S.extraSync || {};
+    $('extraStatus').textContent = !live.enabled ? '' : 'BSE prices: ' + (ex.bseAt ? 'updated ' + hhmm(ex.bseAt) : 'waiting') + ' · Gold, silver, crude: ' + (ex.commodityAt ? 'updated ' + hhmm(ex.commodityAt) : 'waiting') + (ex.failed ? ' · Yahoo not reachable, retrying' : '');
+    setIfIdle($('volMult'), c.volMult); setIfIdle($('sqTime'), c.squareOffTime); setIfIdle($('annText'), c.announcement || '');
+    $('btnAutoSq').textContent = c.autoSquareOff ? 'ON' : 'OFF'; $('btnAutoSq').className = 'sm ' + (c.autoSquareOff ? 'good' : '');
+    $('btnSingle').textContent = c.singleDevice ? 'ON' : 'OFF'; $('btnSingle').className = 'sm ' + (c.singleDevice ? 'good' : '');
+    renderPeople(); renderIpWarn(); renderWallet(); renderIpos(); renderNews(); renderEvents(); renderAudit();
+  }
+  function renderIpWarn() {
+    $('ipWarn').innerHTML = S.sharedIps.length ? '<div class="warnbox"><b>Shared IP alert:</b> ' + S.sharedIps.map(function (x) { return esc(x.users.join(', ')) + ' (' + esc(x.ip) + ')'; }).join(' &nbsp;|&nbsp; ') + '<br>Several teams use the same network. This is normal on college Wi-Fi.</div>' : '';
+  }
+  function teamName(id) { var t = S.users.find(function (u) { return u.id === id; }); return t ? t.name : id; }
+  function renderPeople() {
+    var q = $('search').value.trim().toLowerCase();
+    var list = S.users.filter(function (u) { return !q || (u.name + ' ' + u.email).toLowerCase().indexOf(q) >= 0; });
+    $('peopleCount').textContent = S.users.length;
+    fillTeams($('bcTo')); fillTeams($('waTeam'));
+    put($('peopleBody'), list.map(function (u) {
+      var st = [];
+      if (u.online) st.push('<span class="pill on">LOGGED IN</span>');
+      if (u.banned) st.push('<span class="pill off">BANNED</span>');
+      if (u.disabled) st.push('<span class="pill amber">DISABLED</span>');
+      if (!st.length) st.push('<span class="pill info">NOT LOGGED IN</span>');
+      var b = function (a, t, x) { return '<button class="sm' + (x || '') + '" data-a="' + a + '" data-id="' + esc(u.id) + '">' + t + '</button> '; };
+      return '<tr><td><b>' + esc(u.name) + '</b></td><td>' + esc(u.email) + '</td><td>' + inr(u.cash) + '</td><td>' + inr(u.equity) + '</td><td class="' + (u.pnl >= 0 ? 'pos' : 'neg') + '">' + inr(u.pnl) + '</td><td>' + st.join(' ') + '</td><td>' +
+        b('edit', 'Edit') + b('pw', 'New password') + b('cash', 'Wallet') + b(u.disabled ? 'enable' : 'disable', u.disabled ? 'Enable' : 'Disable') + b(u.banned ? 'unban' : 'ban', u.banned ? 'Unban' : 'Ban') + b('del', 'Delete', ' bad') + '</td></tr>';
+    }).join('') || '<tr><td colspan="7" style="color:var(--muted)">' + (S.users.length ? 'No match.' : 'No teams yet. Create them above.') + '</td></tr>');
+  }
+  function fillTeams(el) {
+    var h = '<option value="ALL">All teams</option>' + S.users.map(function (u) { return '<option value="' + esc(u.id) + '">' + esc(u.name) + '</option>'; }).join('');
+    if (el.dataset.h === h) return;
+    var v = el.value; el.innerHTML = h; el.dataset.h = h; if (v && el.querySelector('option[value="' + v + '"]')) el.value = v;
+  }
+  /* Rewrites a block only when it changed and nobody is typing in it. */
+  function put(el, h) { if (el._h === h || (el.contains(document.activeElement) && document.activeElement.tagName === 'INPUT')) return; el._h = h; el.innerHTML = h; }
+  function inr2(n) { var v = Number(n) || 0; return (v < 0 ? '-' : '') + '\u20B9' + Math.abs(v).toLocaleString('en-IN', { maximumFractionDigits: 2 }); }
+  function sg(n) { return (n > 0 ? '+' : '') + n + '%'; }
+
+  function renderWallet() {
+    put($('walletBody'), S.users.map(function (u) {
+      return '<tr><td><b>' + esc(u.name) + '</b></td><td>' + inr2(u.cash) + '</td><td>' + inr2(u.ipoBlocked) + '</td><td>' + inr2(u.equity) + '</td><td class="' + (u.bonus > 0 ? 'pos' : u.bonus < 0 ? 'neg' : '') + '">' + (u.bonus ? inr2(u.bonus) : '-') + '</td><td>' + inr2(u.feesPaid) + '</td><td><button class="sm" data-w="' + esc(u.id) + '">Change</button> <button class="sm" data-wn="' + esc(u.id) + '">Edit name</button></td></tr>';
+    }).join('') || '<tr><td colspan="7" style="color:var(--muted)">No teams yet.</td></tr>');
+    put($('walletLog'), S.walletLog.map(function (w) { return '<tr><td>' + hhmm(w.t) + '</td><td>' + esc(w.team) + '</td><td class="' + (w.amount >= 0 ? 'pos' : 'neg') + '">' + (w.amount > 0 ? '+' : '') + inr2(w.amount) + '</td><td style="white-space:normal">' + esc(w.reason) + '</td><td>' + esc(w.by) + '</td><td>' + inr2(w.after) + '</td></tr>'; }).join('') || '<tr><td colspan="6" style="color:var(--muted)">Nothing yet.</td></tr>');
+  }
+  function openWallet(id) { document.querySelector('#tabs [data-tab="wallet"]').click(); $('waTeam').value = id; $('waMode').value = 'add'; window.scrollTo(0, 0); $('waAmt').focus(); }
+  $('walletBody').addEventListener('click', function (e) { var b = e.target.closest('[data-w]'), n = e.target.closest('[data-wn]'); if (b) openWallet(b.dataset.w); if (n) editTeam(n.dataset.wn); });
+  $('btnWallet').onclick = function () {
+    var id = $('waTeam').value, mode = $('waMode').value, amt = $('waAmt').value, why = $('waWhy').value.trim();
+    if (amt === '' || !why) { toast('Enter the amount and the reason.', 'err'); return; }
+    if (id === 'ALL' && !S.users.length) { toast('Create a team first.', 'err'); return; }
+    var who = id === 'ALL' ? 'all ' + S.users.length + ' teams' : teamName(id);
+    if (!confirm((mode === 'add' ? 'Add ' : mode === 'deduct' ? 'Deduct ' : 'Set cash to ') + inr2(amt) + (mode === 'set' ? ' for ' : mode === 'add' ? ' to ' : ' from ') + who + '?\nReason: ' + why)) return;
+    act({ action: 'wallet', id: id, mode: mode, amount: Number(amt), reason: why, countInRank: $('waRank').checked }).then(function (j) {
+      toast('Saved for ' + j.affected + ' team(s).' + (j.skipped.length ? ' Not enough cash: ' + j.skipped.join(', ') : ''), j.skipped.length ? 'err' : 'ok'); $('waAmt').value = ''; $('waWhy').value = '';
+    }).catch(function () {});
+  };
+
+  /* ---------------- IPO ---------------- */
+  var IP = { name: 'ipName', sym: 'ipSym', low: 'ipLow', high: 'ipHigh', lotSize: 'ipLot', maxLots: 'ipMax', totalLots: 'ipTotal', gmp: 'ipGmp', about: 'ipAbout', cutoff: 'ipCut', listPrice: 'ipList' };
+  var editIpo = null;
+  function ipoForm(i) { Object.keys(IP).forEach(function (k) { $(IP[k]).value = i && i[k] !== null && i[k] !== undefined ? i[k] : ''; }); editIpo = i ? i.id : null; $('ipoFormTitle').textContent = i ? 'Edit ' + i.name : 'Prepare an IPO'; $('btnIpoCancelEdit').classList.toggle('hidden', !i); ipoMath(); }
+  function ipoMath() {
+    var hi = Number($('ipHigh').value), lot = Number($('ipLot').value), mx = Number($('ipMax').value), tot = Number($('ipTotal').value), n = S ? S.users.length : 0;
+    $('ipoMath').textContent = hi > 0 && lot > 0 ? 'One lot costs up to ' + inr2(hi * lot) + (mx > 0 ? '. The most one team can block is ' + inr2(hi * lot * mx) : '') + (tot > 0 && n ? '. ' + tot + ' lots for ' + n + ' teams' + (tot < n ? ': some teams will get nothing if all apply' : '') : '') + '.' : '';
+  }
+  Object.keys(IP).forEach(function (k) { $(IP[k]).addEventListener('input', ipoMath); });
+  $('btnIpoCancelEdit').onclick = function () { ipoForm(null); };
+  $('btnIpo').onclick = function () {
+    var b = { action: editIpo ? 'editIpo' : 'createIpo', id: editIpo };
+    Object.keys(IP).forEach(function (k) { b[k] = $(IP[k]).value; });
+    act(b, 'IPO saved. Press Open when you are ready.').then(function () { ipoForm(null); }).catch(function () {});
+  };
+  function renderIpos() {
+    put($('ipoList'), S.ipos.map(function (i) {
+      var pill = { DRAFT: ['info', 'READY, NOT OPEN'], OPEN: ['on', 'OPEN'], CLOSED: ['amber', 'CLOSED'], ALLOTTED: ['amber', 'ALLOTTED'], LISTED: ['on', 'LISTED'] }[i.status];
+      var b = function (k, t, x) { return '<button class="sm ' + (x || '') + '" data-ik="' + k + '" data-id="' + i.id + '">' + t + '</button> '; };
+      var h = '<div class="ipobox"><div class="row" style="justify-content:space-between"><h3>' + esc(i.name) + ' (' + esc(i.sym) + ') <span class="pill ' + pill[0] + '">' + pill[1] + '</span></h3>' + (i.endsAt ? '<b>Closes at ' + hhmm(i.endsAt) + '</b>' : '') + '</div>' +
+        '<p class="hint" style="margin:8px 0">Band ' + inr2(i.low) + ' to ' + inr2(i.high) + ' · lot ' + i.lotSize + ' shares · max ' + i.maxLots + ' lots · ' + i.totalLots + ' lots available · cut-off ' + inr2(i.cutoff) + ' · listing ' + inr2(i.listPrice) + ' · GMP ' + (i.gmp === null ? 'none' : inr2(i.gmp)) + '</p>';
+      if (i.status !== 'DRAFT') h += '<p style="margin:6px 0"><b>' + i.bids.length + ' team(s)</b> asked for <b>' + i.demand + ' lots</b>: subscribed <b>' + i.times + ' times</b></p>';
+      if (i.bids.length) h += '<div class="tablewrap"><table style="min-width:420px"><thead><tr><th>Team</th><th>Lots</th><th>Price</th><th>Blocked</th><th>Result</th></tr></thead><tbody>' + i.bids.map(function (x) { return '<tr><td>' + esc(x.team) + '</td><td>' + x.lots + '</td><td>' + inr2(x.price) + '</td><td>' + inr2(x.amount) + '</td><td>' + (!x.result ? '-' : x.result.lots ? '<span class="pos">' + x.result.lots + ' lot(s)</span>' : '<span class="neg">' + (x.result.why === 'below' ? 'Below cut-off' : 'Not in draw') + '</span>') + '</td></tr>'; }).join('') + '</tbody></table></div>';
+      h += '<div class="row" style="margin-top:10px">';
+      if (i.status === 'DRAFT') h += '<label style="margin:0" for="im' + i.id + '">Minutes (0 = no timer)</label><input id="im' + i.id + '" type="number" min="0" max="600" value="5" style="width:80px">' + b('openIpo', 'Open for teams', 'good') + b('edit', 'Edit');
+      if (i.status === 'OPEN') h += b('closeIpo', 'Close now', 'warn');
+      if (i.status === 'CLOSED') h += b('allotIpo', 'Run allotment', 'good');
+      if (i.status === 'ALLOTTED') h += b('listIpo', 'List and start trading', 'good');
+      if (i.status !== 'LISTED') h += b('gmpIpo', 'Change GMP') + b('listPriceIpo', 'Change listing price') + b('cancelIpo', i.status === 'DRAFT' ? 'Delete' : 'Cancel and refund', 'bad');
+      return h + '</div></div>';
+    }).join('') || '<p class="hint">No IPO yet.</p>');
+  }
+  $('ipoList').addEventListener('click', function (e) {
+    var b = e.target.closest('button[data-ik]'); if (!b) return;
+    var k = b.dataset.ik, id = b.dataset.id, i = S.ipos.find(function (x) { return x.id === id; });
+    if (k === 'edit') { ipoForm(i); window.scrollTo(0, 0); return; }
+    var body = { action: k, id: id };
+    if (k === 'openIpo') body.minutes = Number($('im' + id).value);
+    if (k === 'closeIpo' && !confirm('Close applications for ' + i.name + ' now?')) return;
+    if (k === 'allotIpo' && !confirm('Run the allotment for ' + i.name + '? It runs only once and cannot be changed.')) return;
+    if (k === 'listIpo' && !confirm('List ' + i.name + ' at ' + inr2(i.listPrice) + '? Teams can trade it at once if the market is open.')) return;
+    if (k === 'cancelIpo' && !confirm('Remove ' + i.name + '? All money goes back to the teams.')) return;
+    if (k === 'gmpIpo') { var g = prompt('New GMP in ₹ (leave blank for none):', i.gmp === null ? '' : i.gmp); if (g === null) return; body.gmp = g.trim(); }
+    if (k === 'listPriceIpo') { var p = prompt('New listing price in ₹:', i.listPrice); if (p === null) return; body.price = p; }
+    if (document.activeElement) document.activeElement.blur();
+    quiet(act(body, 'Done.'));
+  });
+
+  /* ---------------- news and prices ---------------- */
+  var targetHtml = '';
+  function targetOptions() {
+    return '<option value="">Choose…</option><option value="ALL">All stocks</option><optgroup label="Sectors">' + S.sectors.concat('Commodities').map(function (x) { return '<option>' + esc(x) + '</option>'; }).join('') + '</optgroup><optgroup label="Stocks and commodities">' + S.instruments.map(function (i) { return '<option value="' + esc(i.sym) + '">' + esc(i.name) + '</option>'; }).join('') + '</optgroup>';
+  }
+  function tname(t) { var i = S.instruments.find(function (x) { return x.sym === t; }); return t === 'ALL' ? 'All stocks' : i ? i.name : t; }
+  function addImpact() {
+    var d = document.createElement('div'); d.className = 'impact';
+    d.innerHTML = '<select aria-label="Sector or stock">' + targetHtml + '</select><input type="number" step="0.5" min="-25" max="25" placeholder="%" aria-label="Price move %"><button class="sm" title="Remove" aria-label="Remove">×</button>';
+    d.querySelector('button').onclick = function () { d.remove(); };
+    $('newsImpacts').appendChild(d);
+  }
+  $('btnAddImpact').onclick = addImpact;
+  function readImpacts() { return Array.prototype.map.call(document.querySelectorAll('#newsImpacts .impact'), function (d) { return { target: d.querySelector('select').value, pct: Number(d.querySelector('input').value) }; }).filter(function (x) { return x.target && x.pct; }); }
+  function clearNews() { $('newsHead').value = ''; $('newsImpacts').innerHTML = ''; addImpact(); }
+  $('btnNews').onclick = function () { act({ action: 'news', headline: $('newsHead').value, impacts: readImpacts(), breaking: $('stageBreaking').checked }).then(function (j) { toast('Shown to all teams. ' + j.hit + ' price(s) moved.', 'ok'); clearNews(); }).catch(function () {}); };
+  $('btnSaveNews').onclick = function () { act({ action: 'saveNews', headline: $('newsHead').value, impacts: readImpacts() }, 'Saved in the list.').then(clearNews).catch(function () {}); };
+  function renderNews() {
+    var h = targetOptions();
+    if (h !== targetHtml) {
+      targetHtml = h;
+      [$('mvTarget')].concat(Array.prototype.slice.call(document.querySelectorAll('#newsImpacts select'))).forEach(function (el) { var v = el.value; el.innerHTML = h; el.value = v; });
+      if (!$('newsImpacts').children.length) addImpact();
+    }
+    put($('newsBank'), S.newsBank.map(function (n) {
+      return '<div class="newsrow' + (n.shownAt ? ' done' : '') + '" data-nid="' + esc(n.id) + '"><div><b>' + esc(n.headline) + '</b> <small>' + (n.own ? 'Yours' : n.when ? esc(n.when) : 'Practice headline') + '</small><div>' +
+        (n.impacts.map(function (x, k) { return '<span class="move">' + esc(tname(x.target)) + ' <input type="number" step="0.5" min="-25" max="25" value="' + x.pct + '" data-k="' + k + '" aria-label="' + esc(tname(x.target)) + ' move %">%</span>'; }).join('') || '<small>No price move</small>') + '</div></div><div class="row">' +
+        (n.shownAt ? '<small>Shown ' + hhmm(n.shownAt) + '</small><button class="sm" data-nk="again">Show again</button>' : '<button class="primary" data-nk="show">Show</button>') + (n.own ? '<button class="sm bad" data-nk="del">Delete</button>' : '') + '</div></div>';
+    }).join(''));
+    put($('priceBody'), S.instruments.map(function (i) { return '<tr><td><b>' + esc(i.sym) + '</b> <span style="color:var(--muted)">' + esc(i.name) + '</span></td><td>' + esc(i.sector) + '</td><td>' + inr2(i.price) + '</td><td>' + (i.bse ? inr2(i.bse) : '-') + '</td><td class="' + (i.chgPct >= 0 ? 'pos' : 'neg') + '">' + sg(i.chgPct) + '</td><td>' + (i.moved ? sg(i.moved) : '-') + '</td></tr>'; }).join(''));
+    put($('newsBody'), S.news.map(function (n) { return '<tr><td>' + hhmm(n.t) + '</td><td style="white-space:normal">' + esc(n.headline) + '</td><td>' + ((n.impacts || []).map(function (x) { return esc(tname(x.target)) + ' ' + sg(x.pct); }).join(', ') || '-') + '</td></tr>'; }).join('') || '<tr><td colspan="3" style="color:var(--muted)">No news yet.</td></tr>');
+  }
+  $('newsBank').addEventListener('click', function (e) {
+    var b = e.target.closest('[data-nk]'); if (!b) return;
+    var row = b.closest('[data-nid]'), id = row.dataset.nid, n = S.newsBank.find(function (x) { return x.id === id; }), k = b.dataset.nk;
+    if (k === 'del') { quiet(act({ action: 'removeNews', id: id }, 'Deleted.')); return; }
+    if (k === 'again' && !confirm('Show this news again? Prices will move again.')) return;
+    var impacts = n.impacts.map(function (x, i) { return { target: x.target, pct: Number(row.querySelector('[data-k="' + i + '"]').value) }; });
+    act({ action: 'showNews', id: id, again: k === 'again', impacts: impacts, breaking: $('stageBreaking').checked }).then(function (j) { toast('Shown to all teams. ' + j.hit + ' price(s) moved.', 'ok'); }).catch(function () {});
+  });
+  $('btnMove').onclick = function () { act({ action: 'movePrice', target: $('mvTarget').value, pct: Number($('mvPct').value) }).then(function (j) { toast(j.hit + ' price(s) moved.', 'ok'); $('mvPct').value = ''; }).catch(function () {}); };
+  $('btnSetPrice').onclick = function () {
+    var body = { action: 'movePrice', target: $('mvTarget').value, price: $('mvPrice').value };
+    if (body.price === '') { toast('Enter the price.', 'err'); return; }
+    var i = S.instruments.find(function (x) { return x.sym === body.target; }), pct = i ? (Number(body.price) / i.price - 1) * 100 : 0;
+    if (Math.abs(pct) > 25) { if (!confirm('This moves ' + i.name + ' by ' + pct.toFixed(1) + '%. Continue?')) return; body.force = true; }
+    act(body, 'Price set.').then(function () { $('mvPrice').value = ''; }).catch(function () {});
+  };
+  $('btnResetMoves').onclick = function () { quiet(act({ action: 'resetMoves' }, 'Stocks are back on market prices.')); };
+  $('btnFees').onclick = function () {
+    var ids = { brokerage: 'feBrokerage', tax: 'feTax', platform: 'fePlatform', slippage: 'feSlippage' }, b = { action: 'setFees' };
+    Object.keys(ids).forEach(function (k) { b[k] = $(ids[k]).value; });
+    act(b, 'Charges saved.').then(function () { Object.keys(ids).forEach(function (k) { delete $(ids[k]).dataset.dirty; }); }).catch(function () {});
+  };
+  ['feBrokerage', 'feTax', 'fePlatform', 'feSlippage'].forEach(function (id) { $(id).oninput = function () { this.dataset.dirty = '1'; }; });
+  $('btnBroadcast').onclick = function () { act({ action: 'broadcast', id: $('bcTo').value, message: $('bcText').value, banner: $('bcBanner').checked }).then(function (j) { toast('Sent to ' + j.sent + ' team(s).', 'ok'); $('bcText').value = ''; }).catch(function () {}); };
+
+  var lastSectorKey = '';
+  function renderEvents() {
+    var c = S.config;
+    var key = S.sectors.join('|');
+    if (key !== lastSectorKey) {
+      lastSectorKey = key;
+      var cur = $('sectorSel').value;
+      $('sectorSel').innerHTML = '<option value="">None (no sector restriction)</option>' + S.sectors.map(function (s) { return '<option value="' + esc(s) + '">' + esc(s) + '</option>'; }).join('');
+      $('sectorSel').value = cur;
+    }
+    var mn = '<b>Current mode:</b> ' + esc(modeText(c));
+    if (c.roundEndsAt) mn += '<br>Timer ends at ' + hhmm(c.roundEndsAt) + ' (' + Math.max(0, Math.round((c.roundEndsAt - S.now) / 60000)) + ' min left)';
+    else if (c.roundEnded) mn += '<br>The last round timer has ended.';
+    $('modeNow').innerHTML = mn;
+    $('bcChips').innerHTML = S.bonusCodes.map(function (b) { return '<span class="chip">' + esc(b.code) + ' · ' + inr(b.amount) + ' · used ' + b.used + (b.maxUses ? '/' + b.maxUses : '') + ' <b data-rmbc="' + esc(b.code) + '">&times;</b></span>'; }).join('') || '<span style="color:var(--muted);font-size:12px">No bonus codes.</span>';
+
+    var p = S.prediction, ph = '';
+    if (p) {
+      ph = '<div class="okbox" style="margin-top:0"><b>' + esc(p.question) + '</b><br>Bonus ' + inr(p.bonus) + ' &middot; ' + p.votes + ' votes &middot; Status: <span class="pill ' + (p.status === 'OPEN' ? 'on' : p.status === 'RESOLVED' ? 'info' : 'amber') + '">' + esc(p.status) + '</span><br>' +
+        p.options.map(function (o) { return esc(o) + ': <b>' + (p.counts[o] || 0) + '</b>'; }).join(' &nbsp;|&nbsp; ') +
+        (p.answer ? '<br>Answer: <b>' + esc(p.answer) + '</b> &middot; ' + p.winners + ' winners paid' : '') + '<div class="row" style="margin-top:8px">';
+      if (p.status === 'OPEN') ph += '<button class="sm warn" data-poll="close">Close voting</button>';
+      if (p.status !== 'RESOLVED') p.options.forEach(function (o) { ph += '<button class="sm good" data-poll="resolve" data-ans="' + esc(o) + '">Correct: ' + esc(o) + '</button>'; });
+      ph += '<button class="sm bad" data-poll="clear">Remove poll</button></div></div>';
+    }
+    $('pollStatus').innerHTML = ph;
+  }
+  function renderAudit() {
+    $('auditLog').innerHTML = S.audit.map(function (a) { return '<div><span class="t">' + hhmm(a.t) + '</span><span class="ty ' + esc(a.type) + '">' + esc(a.type) + '</span><span>' + esc(a.msg) + '</span></div>'; }).join('') || '<div style="color:var(--muted)">No activity yet.</div>';
+  }
+  $('search').addEventListener('input', function () { if (S) renderPeople(); });
+
+  /* ---------------- control actions ---------------- */
+  $('btnOpen').onclick = function () { act({ action: 'market', open: true }, 'Market opened.'); };
+  $('btnPause').onclick = function () { act({ action: 'market', open: false }, 'Market paused.'); };
+  $('btnVol').onclick = function () { act({ action: 'setConfig', volMult: Number($('volMult').value) || 1 }, 'Volatility updated.'); };
+  $('saveAllocation').onclick = function () { quiet(act({ action: 'setConfig', allocationLimit: Number($('allocationLimit').value) }, 'Allocation limit saved.')); };
+  $('btnAutoSq').onclick = function () { act({ action: 'setConfig', autoSquareOff: !S.config.autoSquareOff }); };
+  $('btnSqTime').onclick = function () { act({ action: 'setConfig', squareOffTime: $('sqTime').value }, 'Square-off time saved.'); };
+  $('btnSqNow').onclick = function () { if (confirm('Close ALL intraday positions for every team right now?')) act({ action: 'squareOff' }).then(function (j) { toast('Closed ' + j.closed + ' position(s).', 'ok'); }); };
+  $('stageFreeze').onclick = function () {
+    if (!S) return;
+    const frozen = !S.stageFrozenAt;
+    quiet(act({ action: 'setStageFreeze', frozen }, frozen ? 'Public standings frozen.' : 'Live standings revealed.'));
+  };
+  $('btnAnn').onclick = function () { act({ action: 'announce', text: $('annText').value }, 'Announcement published.'); };
+  $('btnAnnClear').onclick = function () { $('annText').value = ''; act({ action: 'announce', text: '' }, 'Announcement cleared.'); };
+  $('btnReset').onclick = function () { if (confirm('Reset ALL trading? Positions, orders, trades, wallet entries, shown news and polls will be cleared and every team gets ₹10,00,000 again. Teams and prepared IPOs stay.')) act({ action: 'resetTrading' }, 'Trading reset.'); };
+  $('btnWipe').onclick = function () {
+    var t = prompt('This DELETES every team and all data. Type WIPE to confirm.');
+    if (t === 'WIPE') act({ action: 'wipeAll' }, 'Everything wiped.');
+  };
+
+  $('btnLiveSync').onclick = function () {
+    if (S) act({ action: 'setLiveNseSync', on: !S.liveSync?.enabled }, 'Live market sync updated.');
+  };
+  $('pmFrozen').onclick = function () { act({ action: 'setPriceMode', mode: 'frozen' }, 'Price movement frozen at current values.'); };
+  $('pmSim').onclick = function () { act({ action: 'setPriceMode', mode: 'sim' }, 'Simulated price movement ON.'); };
+
+  /* ---------------- access ---------------- */
+  $('btnSingle').onclick = function () { act({ action: 'setSingleDevice', on: !S.config.singleDevice }); };
+  function showCreated(list, title) {
+    var rows = list.map(function (u) { return '<tr><td><b>' + esc(u.name) + '</b></td><td>' + esc(u.email) + '</td><td><code>' + esc(u.password) + '</code></td></tr>'; }).join('');
+    $('createdBox').innerHTML = '<div class="okbox"><b>' + title + '</b> Note or download the password now. It is not shown again.' +
+      '<div class="tablewrap" style="margin-top:8px"><table style="min-width:360px"><thead><tr><th>Team</th><th>Gmail</th><th>Game password</th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
+      '<div style="margin-top:8px"><button class="sm" id="btnDlCreated">Download as CSV</button> <button class="sm" id="btnHideCreated">Hide</button></div></div>';
+    $('btnHideCreated').onclick = function () { $('createdBox').innerHTML = ''; };
+    $('btnDlCreated').onclick = function () {
+      var cell = function (v) { v = String(v); if (/^[=+@\-]/.test(v)) v = "'" + v; return '"' + v.replace(/"/g, '""') + '"'; };
+      var csv = '\ufeffTeam,Gmail,Game password\n' + list.map(function (u) { return [u.name, u.email, u.password].map(cell).join(','); }).join('\n');
+      var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = 'panic-or-profit-logins.csv'; document.body.appendChild(a); a.click(); a.remove();
+    };
+  }
+  $('btnCreate').onclick = function () {
+    act({ action: 'createTeam', name: $('newName').value, email: $('newMail').value, password: $('newPass').value }).then(function (j) { showCreated(j.created, 'Team created.'); ['newName', 'newMail', 'newPass'].forEach(function (x) { $(x).value = ''; }); }).catch(function () {});
+  };
+  $('btnBulk').onclick = function () {
+    act({ action: 'bulkTeams', text: $('bulkText').value }).then(function (j) { showCreated(j.created, j.created.length + ' teams created.'); $('bulkText').value = ''; }).catch(function () {});
+  };
+  function editTeam(id) {
+    var u = S.users.find(function (x) { return x.id === id; });
+    var n = prompt('Team name:', u.name); if (n === null) return;
+    var m = prompt('Gmail for login:', u.email); if (m === null) return;
+    quiet(act({ action: 'editTeam', id: id, name: n, email: m }, 'Team updated.'));
+  }
+  $('peopleBody').addEventListener('click', function (e) {
+    var b = e.target.closest('button[data-a]'); if (!b) return;
+    var id = b.dataset.id, a = b.dataset.a, nm = teamName(id);
+    if (a === 'edit') editTeam(id);
+    else if (a === 'pw') { var p = prompt('New game password for ' + nm + ' (leave blank to make one). The team will be signed out.', ''); if (p !== null) act({ action: 'resetPassword', id: id, password: p }).then(function (j) { showCreated([j], 'New password for ' + j.name + '.'); $('createdBox').scrollIntoView({ block: 'center' }); }).catch(function () {}); }
+    else if (a === 'cash') openWallet(id);
+    else if (a === 'disable' || a === 'enable') quiet(act({ action: 'setDisabled', id: id, on: a === 'disable' }));
+    else if (a === 'ban' || a === 'unban') { if (a === 'unban' || confirm('Ban ' + nm + '? They cannot trade and leave the leaderboard.')) quiet(act({ action: 'ban', id: id, on: a === 'ban' })); }
+    else if (a === 'del') { if (confirm('Delete ' + nm + ' for ever?')) quiet(act({ action: 'deleteUser', id: id }, 'Deleted.')); }
+  });
+
+  /* ---------------- events ---------------- */
+  $('btnRound').onclick = function () {
+    act({ action: 'setRound', round: $('roundSel').value, sector: $('sectorSel').value, minutes: Number($('roundMin').value) || 0 }, 'Round settings applied. Leaderboard baseline taken.');
+  };
+  $('btnRoundAll').onclick = function () { $('roundSel').value = 'all'; $('sectorSel').value = ''; $('roundMin').value = 0; act({ action: 'setRound', round: 'all', sector: '', minutes: 0 }, 'Back to open arena.'); };
+  $('btnBc').onclick = function () {
+    act({ action: 'addBonusCode', code: $('bcCode').value, amount: Number($('bcAmt').value), maxUses: Number($('bcMax').value) || 0 }, 'Bonus code created.').then(function () { $('bcCode').value = ''; $('bcAmt').value = ''; }).catch(function () {});
+  };
+  $('bcChips').addEventListener('click', function (e) { var b = e.target.closest('[data-rmbc]'); if (b) quiet(act({ action: 'removeBonusCode', code: b.dataset.rmbc })); });
+  $('btnPoll').onclick = function () {
+    var opts = $('pollOpts').value.split(',').map(function (s) { return s.trim(); }).filter(Boolean);
+    act({ action: 'createPoll', question: $('pollQ').value, options: opts, bonus: Number($('pollBonus').value) }, 'Poll is live.').catch(function () {});
+  };
+  $('pollStatus').addEventListener('click', function (e) {
+    var b = e.target.closest('button[data-poll]'); if (!b) return;
+    var k = b.dataset.poll;
+    if (k === 'close') quiet(act({ action: 'closePoll' }, 'Voting closed.'));
+    else if (k === 'clear') quiet(act({ action: 'clearPoll' }, 'Poll removed.'));
+    else if (k === 'resolve') { if (confirm('Mark "' + b.dataset.ans + '" as the correct answer and pay the bonus to everyone who voted for it?')) act({ action: 'resolvePoll', answer: b.dataset.ans }).then(function (j) { toast(j.winners + ' winner(s) paid.', 'ok'); }).catch(function () {}); }
+  });
+
+  /* ---------------- restore ---------------- */
+  $('btnRestore').onclick = function () { $('restoreFile').click(); };
+  $('restoreFile').onchange = function () {
+    var f = this.files[0]; if (!f) return;
+    if (!confirm('Restore from "' + f.name + '"? This REPLACES all current data. Everyone will need to log in again.')) { this.value = ''; return; }
+    var rd = new FileReader();
+    rd.onload = function () {
+      var data;
+      try { data = JSON.parse(rd.result); } catch (e) { toast('That file is not valid JSON.', 'err'); return; }
+      api('/api/admin/restore', { method: 'POST', body: { data: data } }).then(function (j) { toast('Restored ' + j.users + ' teams.', 'ok'); refresh(); }).catch(function (e) { toast(e.message, 'err'); });
+    };
+    rd.readAsText(f); this.value = '';
+  };
+
+  if (KEY) {
+    fetch('/api/admin/state', { headers: { 'x-admin-key': KEY } }).then(function (r) { if (r.ok) showApp(); else signOut(); }).catch(function () { signOut(); });
+  }
+})();
+</script>
+</body>
+</html>
